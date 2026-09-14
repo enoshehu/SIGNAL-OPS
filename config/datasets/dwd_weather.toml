@@ -12,6 +12,8 @@ name = "DWD Climate Data Center"
 provider = "Deutscher Wetterdienst"
 license = "CC BY 4.0"
 url = "https://opendata.dwd.de/climate_environment/CDC"
+product = "air_temperature"
+archive_path = "observations_germany/climate/hourly/air_temperature/recent/stundenwerte_TU_{station_id}_akt.zip"
 
 [[entities]]
 key = "dwd:01078"

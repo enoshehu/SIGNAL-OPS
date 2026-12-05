@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "signalops"
-version = "0.5.0"
-description = "A configurable real-world public-data operations platform"
+version = "0.6.0"
+description = "Does bad weather come with more cancelled or late trains? A live DWD and Deutsche Bahn data pipeline."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { file = "LICENSE" }

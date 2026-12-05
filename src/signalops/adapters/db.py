@@ -79,10 +79,14 @@ class DeutscheBahnTimetablesAdapter:
         except ElementTree.ParseError as exc:
             raise ValueError("DB response is not valid XML") from exc
         feed = str(artifact.provenance.get("feed", "plan"))
+        seen: set[str] = set()
         for stop in root.findall(".//s"):
             stop_id = stop.attrib.get("id")
-            if not stop_id:
+            if not stop_id or stop_id in seen:
+                # DB occasionally repeats a stop id inside one response. The first
+                # occurrence wins so one artifact never yields duplicate record keys.
                 continue
+            seen.add(stop_id)
             yield RawRecord(
                 source=self.name,
                 external_id=stop_id,

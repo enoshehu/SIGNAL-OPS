@@ -187,6 +187,23 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(records[0].external_id, "stop-1")
         self.assertEqual(records[0].payload["feed"], "plan")
 
+    def test_db_parser_skips_repeated_stop_ids_in_one_response(self) -> None:
+        xml = (
+            b'<timetable><s id="stop-1"><dp pt="2611130800"/></s>'
+            b'<s id="stop-2"><dp pt="2611130805"/></s>'
+            b'<s id="stop-1"><dp pt="2611130800"/></s></timetable>'
+        )
+        settings = DBSettings(True, "https://db.example/v1", 30, "8000207", "client", "key")
+        adapter = DeutscheBahnTimetablesAdapter(
+            settings,
+            http=FakeHttpClient(xml, "application/xml"),
+            requested_at=datetime(2026, 11, 13, 7, tzinfo=UTC),
+        )
+
+        records = list(adapter.parse(adapter.download()))
+
+        self.assertEqual([record.external_id for record in records], ["stop-1", "stop-2"])
+
     def test_db_plan_request_converts_input_offset_to_berlin_time(self) -> None:
         settings = DBSettings(True, "https://db.example/v1", 30, "8000098", "client", "key")
         adapter = DeutscheBahnTimetablesAdapter(

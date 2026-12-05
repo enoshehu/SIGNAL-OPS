@@ -9,7 +9,7 @@ description = "Does bad weather come with more cancelled or late trains? A live 
 readme = "README.md"
 requires-python = ">=3.11"
 license = { file = "LICENSE" }
-authors = [{ name = "SIGNAL//OPS contributors" }]
+authors = [{ name = "Enea Shehu" }]
 dependencies = []
 
 [project.optional-dependencies]

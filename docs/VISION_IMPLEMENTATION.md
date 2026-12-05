@@ -28,7 +28,7 @@ This file maps the unchanged `PROJECT_VISION.md` to implementation evidence.
 | Static mission-control UI | Live | `site/` presents the live Weather × Railway mission, paired evidence stream, source trust, completeness, collection provenance, and measurable readiness goal |
 | Query API | Planned for a later release | Version 1 uses static JSON on Pages |
 | CI | Complete | Python 3.11–3.13, lint, format, tests, and offline evidence rebuild |
-| Pages deployment | Live | [Public dashboard](https://enoshehu.github.io/SIGNAL-OPS/) |
+| Pages deployment | Live | [Public dashboard](https://enoshehu.github.io/signal-ops/) |
 | Scheduled collection | Complete for v1 | GitHub live DWD/DB run, 180-day analytical retention, 30-day raw retention, failure issue, and Pages deployment verified |
 | SMARD, UBA and Destatis missions | Planned | Separate adapters require verified contracts |
 

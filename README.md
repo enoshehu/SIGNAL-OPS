@@ -1,166 +1,120 @@
 # SIGNAL//OPS
 
-SIGNAL//OPS is a reusable real-world DataOps platform: it ingests independent public feeds,
-preserves their evidence, tests whether they can be trusted, and turns time-aligned observations
-into operational signals. Its first live mission combines DWD weather with Deutsche Bahn timetable
-updates for Duisburg, Essen, Düsseldorf, and Köln.
+**Does bad weather come with more cancelled or late trains?**
 
-[**Live dashboard**](https://enoshehu.github.io/SIGNAL-OPS/) ·
-[Data profile](docs/analysis/RHINE_RUHR_DATA_PROFILE.md) ·
-[Architecture](docs/ARCHITECTURE_AUDIT.md) ·
-[Roadmap](docs/ROADMAP.md)
+SIGNAL//OPS answers that question for four main stations in Germany's Rhine–Ruhr region:
+Düsseldorf, Duisburg, Essen and Köln. It collects official weather data from the German Weather
+Service (DWD) and live timetable data from Deutsche Bahn (DB). It pairs the two hour by hour and
+publishes the answer on a live website that updates itself.
 
-[![Verify](https://github.com/enoshehu/SIGNAL-OPS/actions/workflows/ci.yml/badge.svg)](https://github.com/enoshehu/SIGNAL-OPS/actions/workflows/ci.yml)
-[![Publish dashboard](https://github.com/enoshehu/SIGNAL-OPS/actions/workflows/pages.yml/badge.svg)](https://github.com/enoshehu/SIGNAL-OPS/actions/workflows/pages.yml)
+**[→ Open the live dashboard](https://enoshehu.github.io/signal-ops/)**
+
+[![Verify](https://github.com/enoshehu/signal-ops/actions/workflows/ci.yml/badge.svg)](https://github.com/enoshehu/signal-ops/actions/workflows/ci.yml)
+[![Publish dashboard](https://github.com/enoshehu/signal-ops/actions/workflows/pages.yml/badge.svg)](https://github.com/enoshehu/signal-ops/actions/workflows/pages.yml)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
+![Dependencies](https://img.shields.io/badge/runtime%20dependencies-0-success)
 
-## What it does
+![The live dashboard: the question, the answer and the key figures](docs/images/dashboard.png)
 
-- Downloads DWD ZIP archives and DB timetable XML without storing credentials in Git.
-- Keeps source files, retrieval metadata, and SHA-256 checksums for replay.
-- Normalizes weather observations and railway events into a small SQLite model.
-- Checks timestamps, missing values, duplicates, freshness, continuity, and schema changes.
-- Matches DB plans with change events to calculate observed delays and cancellations.
-- Builds CSV and JSON dashboard outputs, with an Excel review workbook for handoff.
+## The answer so far
 
-## Live mission: when the sky strains the railway
+**Partly.** These results cover 1,784 station-hours over 62 days (14 September – 14 November 2026):
 
-The current mission asks whether rain, wind, heat, or other weather conditions coincide with more
-delays and cancellations at the four monitored stations. A weather observation and railway events
-become comparable only when their configured city and exact UTC hour match.
+| Weather | Cancelled stops | Trains 6+ minutes late |
+|---|---|---|
+| **Strong wind** (gusts ≥ 40 km/h) | **8.6% vs 4.8% normally: clearly more** | no clear difference |
+| **Cold** (≤ 5 °C) | no clear difference | **40.3% vs 33.7% normally: clearly more** |
+| **Rain** (≥ 0.1 mm per hour) | no clear difference | no clear difference |
+| **Heat** (≥ 25 °C) | not enough data yet | not enough data yet |
 
-The live evidence goal is at least 168 paired city-hours, with at least 24 hours in every city,
-72 hours of temporal span, 50% expected city-hour coverage, healthy sources, and at least 80% DB
-event matching in every city. Until every gate passes, overlap is shown as evidence in progress—not
-as a weather-effect conclusion. Even after readiness, the result describes association and does not
-claim that weather caused a specific disruption.
+"Normally" means hours without that weather, at the same station and the same time of day. The
+dashboard recalculates every number from the newest data, so it may differ from this table.
 
-## Current snapshot
+**What this does not say:** it shows what happens *at the same time* as bad weather, not what
+bad weather *causes*. The cold-weather hours all fall in late autumn, when other seasonal
+problems also begin.
 
-| Data | Result |
-|---|---:|
-| Weather observations | 105,600 |
-| Planned railway events | 353 |
-| Plans matched with updates | 331 |
-| Cities | 4 |
-| Automated tests | 86 |
+## How the answer is worked out
 
-The saved weather window ends on 13 September 2026 and the railway window begins on 14 September
-2026. There are no paired city-hours yet, so the project does not calculate a weather–railway
-relationship. The railway results describe one collected slice and are not performance ratings.
-The rolling GitHub Pages database grows independently and can contain newer paired observations.
+1. **Collect.** A GitHub Actions job runs every 15 minutes. It downloads DWD weather and DB plans
+   and live changes. Each original file is stored with a SHA-256 fingerprint, so every result
+   can be rebuilt offline.
+2. **Pair.** An hour counts only when both weather and railway data exist for the same station
+   and hour (a *station-hour*).
+3. **Compare fairly.** The stations differ a lot. Essen cancels more than four times as
+   often as Duisburg. So each bad-weather hour is compared only with normal hours at the *same station*
+   and the *same time of day*.
+4. **Check against chance.** Each comparison is repeated on 400 random resamples of the days. A
+   difference is called *clear* only when the whole likely range stays above zero.
+5. **Publish.** The website is rebuilt only after a fully successful run. It explains every chart
+   and recalculates every number in its sentences from the new data.
 
-## Architecture
+The calculation lives in [`src/signalops/weather_effect.py`](src/signalops/weather_effect.py).
 
-```text
-DWD + Deutsche Bahn
-        ↓
-raw files + checksums
-        ↓
-adapters → SQLite → quality rules
-        ↓
-city-hour analysis → CSV / JSON
-        ↓
-GitHub Pages + review exports
-```
+## Built like a production system
 
-The implementation uses Python's standard library and SQLite. DWD and DB remain source-specific
-at the adapter boundary; the storage, quality, analysis, and publishing layers share common
-interfaces.
+| What | How |
+|---|---|
+| **Traceable data** | Every source file is kept with its URL, download time and SHA-256 checksum. |
+| **Secrets kept out of Git** | The DB API keys live only in a local `.env` or in encrypted GitHub secrets. The loader never runs them as code. |
+| **Least-privilege CI** | Each workflow job declares only the permissions it needs. |
+| **Data quality checks** | Every update checks for missing values, duplicates, late data and format changes. |
+| **Claims checked automatically** | `scripts/release_check.py` blocks a release if the published page disagrees with the database. |
+| **Failures are visible** | A failed scheduled run opens a GitHub issue. Recovery follows [written runbooks](docs/RUNBOOKS.md). |
+| **Tested** | Offline tests run on Python 3.11, 3.12 and 3.13, including a [simulated source failure](docs/analysis/CONTROLLED_FAILURE_DRILL.md). |
 
-## Run locally
+The pipeline uses only Python's standard library and SQLite.
+
+## Run it yourself
 
 Requires Python 3.11 or newer.
 
 ```bash
-git clone https://github.com/enoshehu/SIGNAL-OPS.git
-cd SIGNAL-OPS
-python3 -m venv .venv
-source .venv/bin/activate
+git clone https://github.com/enoshehu/signal-ops.git
+cd signal-ops
+python3 -m venv .venv && source .venv/bin/activate
 python -m pip install -e '.[dev]'
-python -m unittest discover -s tests -v
+python -m unittest discover -s tests          # offline, no network needed
 ```
 
-Rebuild the committed evidence and open the dashboard:
+Rebuild the saved evidence and open the dashboard locally:
 
 ```bash
 python scripts/rebuild_evidence.py
 python scripts/build_dashboard.py --database build/evidence-rebuild/signalops.sqlite
-python -m http.server 8000 --directory site
+python -m http.server 8000 --directory site   # open http://localhost:8000
 ```
 
-Then open `http://localhost:8000`.
-
-Live DB collection requires `DB_API_CLIENT_ID` and `DB_API_KEY`. Copy `.env.example` to `.env`,
-add the credentials locally, and never commit that file. Environment variables override TOML
-configuration.
-
-Download every due feed for all four cities and rebuild the analytical outputs with one command:
+The saved evidence is a small September snapshot, so the local dashboard reports "not enough data
+yet". To collect live data you need free DB API credentials: copy `.env.example` to `.env` and
+fill in `DB_API_CLIENT_ID` and `DB_API_KEY`. Then run:
 
 ```bash
-signalops sync
-```
-
-The synchronizer reads secrets from `.env` without executing it, prevents concurrent runs, keeps
-each raw response and checksum, and isolates failures by city and feed. It enforces the configured
-180-day analytical window and 30-day raw-artifact window; future timetable rows remain available
-for live operation. Refresh intervals live in `config/datasets/`: DB changes every
-15 minutes, DB plans hourly, live DWD observations hourly, temperature and humidity every six
-hours, and CDC rain/wind/gust archives daily. Use
-`signalops sync --dry-run` to inspect what is due or `signalops sync --force` for a complete manual
-refresh.
-
-Load the official DWD history immediately with `signalops backfill-weather --days 180`. DWD's
-rolling archives cover the complete period. DB does not publish an equivalent archive of historical
-actual arrivals and departures through the Timetables API, so rail history starts when this collector
-begins running and grows forward to 180 days.
-
-GitHub Actions checks due feeds every 15 minutes and publishes the latest bounded database and raw
-files as the replaceable `live-data` release asset. Public DWD collection runs without secrets;
-the configured hourly and daily dataset intervals prevent redundant downloads. Configure
-`DB_API_CLIENT_ID` and `DB_API_KEY` as repository Actions secrets to add timetable collection. If
-they are absent, the workflow still refreshes DWD data. This avoids committing a frequently
-changing SQLite binary or retaining old database versions in Git history. The dashboard deployment
-and rolling data update share one serialized workflow. The current archive is available from the
-[`live-data` release](https://github.com/enoshehu/SIGNAL-OPS/releases/tag/live-data) after the first
-successful scheduled run.
-
-## Useful commands
-
-```bash
+signalops sync                          # download everything that is due
+signalops backfill-weather --days 180   # load six months of weather history
 signalops status
-signalops sync
-signalops backfill-weather --days 180
-signalops ingest --source dwd --city essen
-signalops ingest --source db --city essen --db-feed plan
-signalops normalize --dataset dwd_weather
-signalops quality --dataset dwd_weather --city essen
-signalops analyze
-signalops operate
 ```
 
-## Repository guide
+## Repository map
 
-| Path | Contents |
+| Folder | What is inside |
 |---|---|
-| `src/signalops/` | ingestion, storage, quality, analysis, and operations code |
-| `tests/` | offline unit and integration-style tests |
-| `config/` | non-secret source and dataset configuration |
-| `evidence/` | public source snapshots used for reproducible results |
-| `site/` | static GitHub Pages dashboard |
-| `docs/` | methods, source contracts, decisions, and roadmap |
-| `integrations/` | optional Jira, Confluence, Miro, and Power BI handoff files |
+| `src/signalops/` | download adapters, storage, quality checks, analysis |
+| `tests/` | offline tests |
+| `config/` | station and dataset settings (no secrets) |
+| `evidence/` | saved source files with checksums |
+| `scripts/` | rebuild, release check, failure drill, dashboard build |
+| `site/` | the dashboard website |
+| `docs/` | method, data sources, runbooks, security review |
 
-## Project status
+## Limits
 
-Version `0.5.0` is a working pre-release. The immediate release gate is an overlapping DWD/DB
-window, followed by the final accessibility, security, and claim-to-evidence review. The complete
-long-term requirements remain in [PROJECT_VISION.md](docs/PROJECT_VISION.md), which is preserved as
-the original project brief.
+- Weather comes from the nearest DWD station, not the railway station itself. Köln, for example,
+  uses Köln/Bonn airport.
+- GitHub's scheduler sometimes skips runs, so some hours are missing.
+- Four main stations are a sample, not the whole network, and this is not a rating of DB.
 
-Data sources and licences: [SOURCES.md](docs/SOURCES.md).
-Canonical fields: [DATA_DICTIONARY.md](docs/DATA_DICTIONARY.md).
-Reproduction notes: [evidence/README.md](evidence/README.md).
-Operational recovery: [RUNBOOKS.md](docs/RUNBOOKS.md).
-Architecture and lineage: [LINEAGE.md](docs/LINEAGE.md).
-Five-minute walkthrough: [DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
+More detail: [data sources and licences](docs/SOURCES.md) · [data dictionary](docs/DATA_DICTIONARY.md) ·
+[security review](docs/SECURITY_AND_RELEASE_REVIEW.md) · [all documentation](docs/README.md)
+
+Code: MIT. Data: DWD and Deutsche Bahn, CC BY 4.0.

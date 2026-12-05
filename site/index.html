@@ -1,221 +1,198 @@
 <!doctype html>
-<html lang="en" data-theme="day">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="Published Rhine–Ruhr rail performance and weather monitoring for Düsseldorf, Duisburg, Essen and Köln">
-  <meta name="theme-color" content="#e8e3d6">
-  <title>SIGNAL//OPS — Rhine–Ruhr Rail Monitor</title>
+  <meta name="description" content="Does bad weather come with more cancelled or late trains in the Rhine–Ruhr? A live answer from DWD weather and Deutsche Bahn timetable data.">
+  <meta name="theme-color" content="#f4f1ea">
+  <title>SIGNAL//OPS — Does bad weather disrupt Rhine–Ruhr trains?</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=ruhr-signal-lab">
+  <link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
-  <a class="skip-link" href="#overview">Skip to dashboard</a>
-  <div class="signal-line" aria-hidden="true"><i></i><i></i><i></i></div>
+  <a class="skip-link" href="#overview">Skip to the answer</a>
 
   <header class="masthead">
-    <a class="brand" href="#overview" aria-label="SIGNAL OPS home">
-      <span class="brand-mark" aria-hidden="true">S//O</span>
-      <span><b>SIGNAL</b><small>Rhine–Ruhr monitor</small></span>
-    </a>
+    <a class="brand" href="#overview">SIGNAL<span>//</span>OPS</a>
     <nav aria-label="Primary navigation">
-      <a href="#mission">Mission</a>
-      <a href="#cities">Stations</a>
-      <a href="#weather">Weather</a>
-      <a href="#collection">Collection</a>
-      <a href="#method">Data rules</a>
-      <a href="https://github.com/enoshehu/SIGNAL-OPS">GitHub</a>
+      <a href="#weather-types">By weather</a>
+      <a href="#over-time">Day by day</a>
+      <a href="#stations">Stations</a>
+      <a href="#now">Right now</a>
+      <a href="#trust">Data quality</a>
+      <a href="#method">Method</a>
+      <a href="https://github.com/enoshehu/signal-ops">GitHub</a>
     </nav>
-    <button class="shift-toggle" id="theme-toggle" type="button" aria-label="Switch to night shift" aria-pressed="false">
-      <span aria-hidden="true">◐</span><b>Night shift</b>
-    </button>
   </header>
 
   <main id="overview">
-    <section class="hero" aria-labelledby="page-title">
-      <div class="hero-copy reveal">
-        <p class="eyebrow"><span class="status-dot"></span>Published 180-day rolling monitor / four main stations</p>
-        <h1 id="page-title"><span>When the sky</span><br><em>strains the railway.</em></h1>
-        <p class="lede">SIGNAL//OPS turns independent public feeds into operational evidence: when weather and railway records describe the same city and UTC hour, they become one inspectable observation.</p>
-        <div class="hero-actions">
-          <a class="button button-primary" href="#cities">View station performance</a>
-          <a class="button button-ghost" href="#weather">View weather <span aria-hidden="true">↘</span></a>
+    <!-- 1. Question and answer -->
+    <section class="hero" aria-labelledby="question">
+      <p class="eyebrow">Live study · Düsseldorf, Duisburg, Essen and Köln main stations</p>
+      <h1 id="question">Does bad weather come with more cancelled or late trains?</h1>
+      <div class="answer" aria-live="polite">
+        <p class="answer-short" id="answer-short">Loading…</p>
+        <p class="answer-detail" id="answer-detail">Reading the latest published data.</p>
+      </div>
+      <p class="hero-meta" id="hero-meta">—</p>
+      <div class="status-row">
+        <button class="refresh" id="data-refresh" type="button">Check for new data</button>
+        <span id="refresh-result" aria-live="polite"></span>
+      </div>
+      <p class="freshness" id="freshness" role="status"></p>
+    </section>
+
+    <!-- 2. Key figures -->
+    <section class="figures" aria-label="Key figures">
+      <article><strong id="fig-stops">—</strong><span>planned train stops tracked</span></article>
+      <article><strong id="fig-cancel">—</strong><span>of planned stops were cancelled</span></article>
+      <article><strong id="fig-late">—</strong><span>of trains that ran were 6+ minutes late</span></article>
+      <article><strong id="fig-hours">—</strong><span>station-hours with both weather and rail data</span></article>
+    </section>
+
+    <!-- 3. Three steps -->
+    <section class="steps" aria-labelledby="steps-title">
+      <h2 id="steps-title">How the answer is worked out</h2>
+      <ol>
+        <li><b>Collect.</b> Every 15 minutes, the pipeline downloads hourly weather from the German
+          Weather Service (DWD) and the train timetable and live changes from Deutsche Bahn (DB).</li>
+        <li><b>Pair.</b> An hour only counts when we have both weather and railway data for the same
+          station and the same hour. We call this a <em>station-hour</em>.</li>
+        <li><b>Compare fairly.</b> Stations and times of day differ a lot, so each bad-weather hour is
+          compared only with normal-weather hours at the <em>same station</em> and the <em>same time of
+          day</em>. A difference only counts as clear when it holds up across 400 random resamples of
+          the days.</li>
+      </ol>
+    </section>
+
+    <!-- 4. By weather type -->
+    <section class="block" id="weather-types" aria-labelledby="types-title">
+      <div class="block-head">
+        <p class="kicker">Chart 1</p>
+        <h2 id="types-title">What each type of weather does</h2>
+      </div>
+      <div class="explain">
+        <p><b>Why this chart:</b> “bad weather” is not one thing. Rain, wind, cold and heat affect a
+          railway in different ways, so each one gets its own test.</p>
+        <p><b>How to read it:</b> in each pair of bars, the grey bar shows normal hours at the same
+          stations and times of day. The coloured bar shows hours with that weather. If the coloured bar
+          is clearly longer, that weather came with more disruption.</p>
+      </div>
+      <div class="conditions" id="conditions" aria-live="polite"></div>
+    </section>
+
+    <!-- 5. Day by day -->
+    <section class="block" id="over-time" aria-labelledby="time-title">
+      <div class="block-head">
+        <p class="kicker">Chart 2</p>
+        <h2 id="time-title">Day by day: disruption and wind</h2>
+      </div>
+      <div class="explain">
+        <p><b>Why this chart:</b> averages can hide single bad days. This chart shows whether the worst
+          days for cancellations were also the stormiest days.</p>
+        <p><b>How to read it:</b> the orange line is the share of planned stops cancelled each day,
+          across all four stations. The blue bars at the bottom show the strongest wind gust that day.
+          When orange peaks sit above tall blue bars, wind and cancellations rose together.</p>
+      </div>
+      <figure class="timeline">
+        <div id="daily-chart" class="daily-chart"></div>
+        <figcaption id="daily-caption"></figcaption>
+      </figure>
+    </section>
+
+    <!-- 6. Stations -->
+    <section class="block" id="stations" aria-labelledby="stations-title">
+      <div class="block-head">
+        <p class="kicker">Chart 3</p>
+        <h2 id="stations-title">The four stations are very different</h2>
+      </div>
+      <div class="explain">
+        <p><b>Why this chart:</b> it shows why each station is only compared with itself. If one station
+          had more cancellations and also more wind, a simple average would blame the wind.</p>
+        <p><b>How to read it:</b> the left bars show the share of planned stops cancelled at each station;
+          the right bars show the share of trains that ran 6 or more minutes late.</p>
+      </div>
+      <p class="lead-sentence" id="stations-sentence"></p>
+      <div class="station-charts">
+        <div><h3>Cancelled</h3><div id="station-cancel" class="bars"></div></div>
+        <div><h3>6+ minutes late</h3><div id="station-late" class="bars"></div></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <caption>Railway figures by station, current analysis window</caption>
+          <thead><tr><th scope="col">Station</th><th scope="col">Planned stops</th><th scope="col">Cancelled</th><th scope="col">Ran</th><th scope="col">6+ min late</th><th scope="col">Stops with live updates</th></tr></thead>
+          <tbody id="station-table"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 7. Weather now -->
+    <section class="block" id="now" aria-labelledby="now-title">
+      <div class="block-head">
+        <p class="kicker">Latest readings</p>
+        <h2 id="now-title">Weather at each station right now</h2>
+      </div>
+      <div class="explain">
+        <p><b>Why this matters:</b> these are the inputs to the comparison above. They come from the
+          nearest official DWD weather station, which is not at the railway station itself. Köln, for
+          example, uses the Köln/Bonn airport station.</p>
+      </div>
+      <div class="weather-grid" id="weather-grid" aria-live="polite"></div>
+    </section>
+
+    <!-- 8. Data quality -->
+    <section class="block" id="trust" aria-labelledby="trust-title">
+      <div class="block-head">
+        <p class="kicker">Data quality</p>
+        <h2 id="trust-title">Can you trust these numbers?</h2>
+      </div>
+      <div class="explain">
+        <p><b>Why this section:</b> a result is only as good as the data behind it. These checks run
+          automatically on every update. An open check doesn't hide the answer, but it tells you how
+          much weight to put on it.</p>
+      </div>
+      <p class="lead-sentence" id="trust-sentence"></p>
+      <ul class="checks" id="checks"></ul>
+      <div class="sources" id="sources"></div>
+    </section>
+
+    <!-- 9. Method and limits -->
+    <section class="block" id="method" aria-labelledby="method-title">
+      <div class="block-head">
+        <p class="kicker">Method</p>
+        <h2 id="method-title">How it works, and what it can't tell you</h2>
+      </div>
+      <div class="method-grid">
+        <div>
+          <h3>Pipeline</h3>
+          <ol class="pipeline">
+            <li><b>Download.</b> DWD and DB data, with every original file stored and fingerprinted (SHA-256) so the results can be rebuilt.</li>
+            <li><b>Clean.</b> Checks for missing values, duplicates, late data and format changes.</li>
+            <li><b>Match.</b> Each planned stop is linked to its live update to see whether it ran late or was cancelled.</li>
+            <li><b>Pair and compare.</b> Weather and rail are joined by station and hour, then compared as described above.</li>
+            <li><b>Publish.</b> This page is rebuilt only after the whole run succeeds.</li>
+          </ol>
         </div>
-      </div>
-
-      <aside class="control-panel reveal" aria-label="Current project state" aria-live="polite">
-        <div class="panel-topline"><span>Current data status</span><i aria-hidden="true"></i></div>
-        <strong id="project-status">Loading</strong>
-        <div class="control-reading">
-          <span id="paired-hours">—</span>
-          <small>hours available for comparison</small>
+        <div>
+          <h3>Limits</h3>
+          <ul class="limits">
+            <li>This shows what happens <em>at the same time</em> as bad weather, not what it <em>causes</em>. A storm and a staff shortage can happen on the same day.</li>
+            <li id="limit-tests">We run several comparisons, so one of them can look clear by chance.</li>
+            <li>Cold hours so far come from late autumn, when other seasonal problems also start.</li>
+            <li>Weather comes from nearby stations, not from the railway tracks.</li>
+            <li>Results cover four main stations, not the whole network.</li>
+          </ul>
         </div>
-        <dl>
-          <div><dt>Published</dt><dd id="generated">loading</dd></div>
-          <div><dt>Browser check</dt><dd id="checked">loading</dd></div>
-        </dl>
-        <button class="panel-refresh" id="data-refresh" type="button">Refresh rail + weather</button>
-        <p class="refresh-result" id="refresh-result" aria-live="polite">Loading one joint snapshot…</p>
-        <a class="collection-trigger" href="https://github.com/enoshehu/SIGNAL-OPS/actions/workflows/pages.yml">Owner: collect both sources now ↗</a>
-      </aside>
-    </section>
-
-    <section class="mission-brief reveal" id="mission" aria-labelledby="mission-title">
-      <div class="mission-copy">
-        <p class="section-number">Live mission 01 / Germany in motion</p>
-        <h2 id="mission-title">Build evidence.<br>Find sensitivity.</h2>
-        <p class="mission-question">Do rain, wind, heat, or other weather conditions coincide with more delays and cancellations at Düsseldorf, Duisburg, Essen, and Köln?</p>
-        <p>The goal is not to blame weather for a delay. It is to build enough trustworthy, time-aligned evidence to see when disruption and weather stress move together—and where the railway appears most sensitive.</p>
-      </div>
-      <div class="mission-system" aria-label="DWD weather and DB railway data join by city and UTC hour">
-        <div class="mission-node weather-node"><small>Official observations</small><b>DWD</b><span>Rain · wind · heat</span></div>
-        <div class="mission-link"><span>City</span><i>+</i><span>UTC hour</span></div>
-        <div class="mission-node rail-node"><small>Operational events</small><b>DB</b><span>Plans · delays · cancellations</span></div>
-        <div class="mission-outcome"><small>Operational question</small><strong>When do both signals rise?</strong></div>
-      </div>
-      <div class="goal-panel">
-        <div class="goal-dial" id="goal-dial"><div><strong id="goal-percent">0%</strong><small>of paired-hour target</small></div></div>
-        <div class="goal-copy"><span>Live evidence goal</span><strong id="goal-count">0 / 168 paired city-hours</strong><p id="goal-state">Loading readiness</p><small>Plus ≥24 paired hours per city, ≥72 hours of span, ≥50% expected coverage, healthy sources, and ≥80% DB matching in every city.</small></div>
-      </div>
-    </section>
-
-    <section class="route-section reveal" aria-labelledby="network-title">
-      <div class="route-head">
-        <p class="kicker">Station corridor</p>
-        <h2 id="network-title">Four stations, one operating view</h2>
-        <span class="route-legend"><i></i> Selected station</span>
-      </div>
-      <div class="route-map" id="route-map" aria-label="Rhine–Ruhr city route">
-        <div class="route-track" aria-hidden="true"></div>
-      </div>
-    </section>
-
-    <section class="limitation reveal" aria-live="polite">
-      <div class="limitation-code"><span aria-hidden="true">!</span> Coverage notice</div>
-      <p id="notice-text">Loading source coverage…</p>
-      <a href="#weather">See weather coverage</a>
-    </section>
-
-    <section class="operations" id="cities" aria-labelledby="operations-title">
-      <div class="section-heading reveal">
-        <div><p class="section-number">01 / Railway performance</p><h2 id="operations-title">Plans compared<br>with actual changes.</h2></div>
-        <div class="controls">
-          <label for="city-select">Filter the whole view</label>
-          <div class="select-wrap"><select id="city-select"><option value="all">All four cities</option></select></div>
-        </div>
-      </div>
-
-      <section class="metric-strip reveal" id="metrics" aria-label="Railway metrics"></section>
-
-      <div class="comparison reveal">
-        <section class="chart-panel" aria-labelledby="delay-title">
-          <div class="panel-heading">
-            <div><span class="panel-index">A</span><h3 id="delay-title">Positive delay share</h3></div>
-            <span>Positive delays ÷ matched change events</span>
-          </div>
-          <div id="delay-chart" class="bars"></div>
-        </section>
-        <section class="table-panel" aria-labelledby="detail-title">
-          <div class="panel-heading">
-            <div><span class="panel-index">B</span><h3 id="detail-title">City detail</h3></div>
-            <span>Current 180-day window</span>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <caption class="visually-hidden">Railway plan and delay details by city</caption>
-              <thead><tr><th>City</th><th>Plans</th><th>Matched</th><th>Coverage</th><th>Classified</th><th>Mean +delay</th><th>Maximum</th></tr></thead>
-              <tbody id="city-table"></tbody>
-            </table>
-          </div>
-        </section>
-      </div>
-
-      <section class="completeness reveal" aria-labelledby="completeness-title">
-        <div class="panel-heading">
-          <div><span class="panel-index">C</span><h3 id="completeness-title">Data completeness</h3></div>
-          <span>Unknown records are not treated as on-time</span>
-        </div>
-        <div class="completeness-flow" id="completeness-flow"></div>
-      </section>
-    </section>
-
-    <section class="systems" id="weather" aria-labelledby="systems-title">
-      <div class="section-heading reveal">
-        <div><p class="section-number">02 / Weather conditions</p><h2 id="systems-title">Latest readings by city.</h2></div>
-        <p class="section-intro">Temperature, rain and wind come from configured nearby DWD proxy stations—not sensors at each Hauptbahnhof. Each card discloses the station and whether the selected value is provisional or final.</p>
-      </div>
-
-      <div class="weather-grid reveal" id="weather-grid" aria-live="polite"></div>
-
-      <div class="convergence reveal">
-        <article class="system-card weather-card">
-          <div class="system-icon" aria-hidden="true">≈</div>
-          <p>DWD hourly observations</p>
-          <h3>Weather records</h3>
-          <span class="system-state"><i></i> Scheduled collection</span>
-          <small>Temperature · humidity · precipitation · wind · gusts</small>
-        </article>
-
-        <div class="join-core" id="join-core">
-          <span class="join-line left" aria-hidden="true"></span>
-          <div class="join-node"><b id="join-symbol">×</b><small>City + UTC hour</small></div>
-          <span class="join-line right" aria-hidden="true"></span>
-          <p id="join-state">Waiting for matching hours</p>
-        </div>
-
-        <article class="system-card rail-card">
-          <div class="system-icon" aria-hidden="true">⇥</div>
-          <p>DB timetable feed</p>
-          <h3>Rail records</h3>
-          <span class="system-state"><i></i> Scheduled collection</span>
-          <small>Plans · changes · cancellations</small>
-        </article>
-      </div>
-
-      <div class="source-grid reveal" id="source-list"></div>
-
-      <section class="evidence-stream reveal" aria-labelledby="stream-title">
-        <div class="stream-heading"><div><p class="kicker">Weather × railway evidence</p><h3 id="stream-title">Latest paired city-hours</h3></div><p>Each card is a real join: one configured DWD proxy and railway events from the same city and exact UTC hour.</p></div>
-        <div class="paired-timeline" id="paired-timeline" aria-live="polite"></div>
-      </section>
-    </section>
-
-    <section class="collection" id="collection" aria-labelledby="collection-title">
-      <div class="section-heading reveal">
-        <div><p class="section-number">03 / Data collection</p><h2 id="collection-title">What updates,<br>when, and from where.</h2></div>
-        <p class="section-intro">The website refreshes rail and weather together from one atomic publication. Its one-minute browser check is separate from source collection, processing, and deployment. Times below come from the payload itself.</p>
-      </div>
-      <div class="collection-grid reveal" id="collection-grid"></div>
-      <div class="readiness reveal">
-        <div><p class="kicker">Analysis gate</p><h3>Overlap alone is not enough.</h3><p>Every threshold must pass before the site labels the dataset analysis-ready.</p></div>
-        <ul id="readiness-list"></ul>
-      </div>
-    </section>
-
-    <section class="method" id="method" aria-labelledby="method-title">
-      <div class="method-header reveal">
-        <p class="section-number">04 / Processing rules</p>
-        <h2 id="method-title">How the numbers<br>are produced.</h2>
-      </div>
-      <div class="method-steps reveal">
-        <article><span>01</span><h3>Download</h3><p>GitHub Actions is scheduled every 15 minutes. Each run fetches sources that are due; queued or failed runs can delay publication.</p></article>
-        <article><span>02</span><h3>Retain history</h3><p>Analysis keeps 180 days. Original downloads remain available for 30 days for replay and recovery.</p></article>
-        <article><span>03</span><h3>Match</h3><p>Plans and changes match by station, stop ID and event type. Weather and rail become comparable only at the same configured city and exact UTC hour.</p></article>
-        <article><span>04</span><h3>Report</h3><p>Delay rate uses matched events. Missing, unmatched and unclassified records stay visible and are never counted as on-time or zero.</p></article>
-      </div>
-      <div class="method-statement reveal">
-        <span>Comparison rule</span>
-        <p>No matching city-hour, no weather comparison.</p>
       </div>
     </section>
   </main>
 
   <footer>
-    <div class="footer-brand">SIGNAL//OPS <span>v1 candidate</span></div>
-    <p>Python · SQLite · DWD · Deutsche Bahn · GitHub Pages</p>
-    <a href="https://github.com/enoshehu/SIGNAL-OPS">Source and evidence</a>
+    <p>SIGNAL//OPS · Python, SQLite and GitHub Actions · Data: DWD and Deutsche Bahn (CC BY 4.0)</p>
+    <p id="provenance"></p>
+    <a href="https://github.com/enoshehu/signal-ops">Source code and evidence</a>
   </footer>
 
-  <script src="app.js?v=ruhr-signal-lab"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>

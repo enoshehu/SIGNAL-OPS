@@ -10,6 +10,8 @@ from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
+from signalops.weather_effect import weather_effects
+
 CITY_KEYS = ("duesseldorf", "duisburg", "essen", "koeln")
 DISPLAY_NAMES = {
     "duesseldorf": "Düsseldorf",
@@ -142,6 +144,39 @@ def _metric_provenance(row: Mapping[str, object], prefix: str) -> dict[str, obje
     }
 
 
+def _daily_series(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    """One point per UTC day across all four stations, using paired city-hours only."""
+    days: dict[str, dict[str, float]] = {}
+    for row in rows:
+        if not int(row.get("paired") or 0) or not row.get("hour_utc"):
+            continue
+        day = days.setdefault(
+            str(row["hour_utc"])[:10],
+            {"planned": 0, "cancelled": 0, "ran": 0, "late": 0, "rain": 0, "gust": 0},
+        )
+        planned = int(row.get("planned_events") or 0)
+        cancelled = int(row.get("cancelled_events") or 0)
+        day["planned"] += planned
+        day["cancelled"] += cancelled
+        day["ran"] += max(0, int(row.get("classified_change_events") or 0) - cancelled)
+        day["late"] += int(row.get("late_events") or 0)
+        day["rain"] = max(day["rain"], float(row.get("precipitation_mm") or 0))
+        day["gust"] = max(day["gust"], float(row.get("wind_gust_m_s") or 0))
+    return [
+        {
+            "date": date,
+            "cancellationRate": round(day["cancelled"] / day["planned"], 4)
+            if day["planned"]
+            else None,
+            "lateRate": round(day["late"] / day["ran"], 4) if day["ran"] else None,
+            "maxRainMm": round(day["rain"], 1),
+            "maxGustMs": round(day["gust"], 1),
+            "planned": int(day["planned"]),
+        }
+        for date, day in sorted(days.items())
+    ]
+
+
 def dashboard_payload(
     rows: Iterable[dict[str, object]],
     *,
@@ -149,6 +184,7 @@ def dashboard_payload(
     provenance: Mapping[str, object] | None = None,
     quality_results: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
+    rows = list(rows)
     generated = (generated_at or datetime.now(UTC)).astimezone(UTC)
     provenance = provenance or {}
     quality_results = quality_results or {}
@@ -202,6 +238,7 @@ def dashboard_payload(
         classified = sum(int(row.get("classified_change_events") or 0) for row in scoped)
         cancelled = sum(int(row.get("cancelled_events") or 0) for row in scoped)
         delayed = sum(int(row.get("delayed_events") or 0) for row in scoped)
+        late = sum(int(row.get("late_events") or 0) for row in scoped)
         delay_minutes = sum(float(row.get("positive_delay_minutes_total") or 0) for row in scoped)
         if not delay_minutes:  # Compatibility for callers supplying pre-v2 analysis rows.
             delay_minutes = sum(
@@ -253,6 +290,12 @@ def dashboard_payload(
                 "unclassified": max(0, matched - classified),
                 "cancelled": cancelled,
                 "delayed": delayed,
+                "late": late,
+                "ran": max(0, classified - cancelled),
+                "cancellationRate": round(cancelled / plans, 4) if plans else None,
+                "lateRate": round(late / (classified - cancelled), 4)
+                if classified > cancelled
+                else None,
                 "matchCoverage": round(matched / plans, 4) if plans else None,
                 "coverageState": (
                     "DEGRADED"
@@ -407,8 +450,8 @@ def dashboard_payload(
     elif paired_hours:
         status = "OVERLAP DETECTED"
         notice = (
-            f"{len(paired_hours)} city-hours overlap, but one or more readiness thresholds "
-            "are not met. Weather effects are not reported yet."
+            f"{len(paired_hours)} city-hours overlap. Some data-quality checks are still "
+            "open, so treat the weather comparison as provisional."
         )
     else:
         status = "WAITING FOR TIME OVERLAP"
@@ -436,7 +479,7 @@ def dashboard_payload(
     )[:24]
 
     return {
-        "schemaVersion": 2,
+        "schemaVersion": 3,
         "generatedAt": generated.isoformat(),
         "status": status,
         "notice": notice,
@@ -460,23 +503,8 @@ def dashboard_payload(
             "matchCoverage": round(match_coverage, 4) if total_plans else None,
         },
         "readiness": {"ready": analysis_ready, "criteria": criteria},
-        "liveGoal": {
-            "title": (
-                "Build trustworthy evidence of when weather stress and rail disruption coincide"
-            ),
-            "question": (
-                "Do rain, wind, heat, or other weather conditions coincide with more delays "
-                "or cancellations at the four Rhine–Ruhr stations?"
-            ),
-            "method": (
-                "Join configured DWD weather proxies to DB operational events only when city "
-                "and UTC hour match; report association without claiming causation."
-            ),
-            "currentPairedHours": len(paired_hours),
-            "targetPairedHours": READINESS_MIN_PAIRED_HOURS,
-            "progress": round(min(1.0, len(paired_hours) / READINESS_MIN_PAIRED_HOURS), 4),
-            "state": status,
-        },
+        "weatherEffect": weather_effects(rows),
+        "daily": _daily_series(rows),
         "pairedTimeline": recent_paired_samples,
         "collection": {
             "pipelineCadenceMinutes": 15,

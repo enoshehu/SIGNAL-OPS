@@ -1,6 +1,6 @@
 {
-  "schemaVersion": 2,
-  "generatedAt": "2026-09-15T00:12:13.268168+00:00",
+  "schemaVersion": 3,
+  "generatedAt": "2026-12-05T12:31:49.309497+00:00",
   "status": "WAITING FOR TIME OVERLAP",
   "notice": "The retained weather and railway windows do not overlap yet. Weather effects are not calculated.",
   "pairedHours": 0,
@@ -83,15 +83,175 @@
       }
     ]
   },
-  "liveGoal": {
-    "title": "Build trustworthy evidence of when weather stress and rail disruption coincide",
-    "question": "Do rain, wind, heat, or other weather conditions coincide with more delays or cancellations at the four Rhine–Ruhr stations?",
-    "method": "Join configured DWD weather proxies to DB operational events only when city and UTC hour match; report association without claiming causation.",
-    "currentPairedHours": 0,
-    "targetPairedHours": 168,
-    "progress": 0.0,
-    "state": "WAITING FOR TIME OVERLAP"
+  "weatherEffect": {
+    "question": "Does bad weather come with more cancelled or late trains at Düsseldorf, Duisburg, Essen and Köln?",
+    "pairedHours": 0,
+    "days": 0,
+    "window": {
+      "start": null,
+      "end": null
+    },
+    "lateMinutes": 6,
+    "minimumHours": 20,
+    "minimumDays": 5,
+    "bootstrapRounds": 400,
+    "conditions": [
+      {
+        "key": "rain",
+        "label": "Rain",
+        "plural": "rainy hours",
+        "definition": "at least 0.1 mm of rain in the hour",
+        "hours": 0,
+        "days": 0,
+        "enoughData": false,
+        "outcomes": [
+          {
+            "key": "cancellations",
+            "label": "cancelled",
+            "unit": "planned stops",
+            "observedRate": null,
+            "expectedRate": null,
+            "observed": null,
+            "expected": null,
+            "ratio": null,
+            "low": null,
+            "high": null,
+            "verdict": "not enough data"
+          },
+          {
+            "key": "late",
+            "label": "6+ minutes late",
+            "unit": "trains that ran",
+            "observedRate": null,
+            "expectedRate": null,
+            "observed": null,
+            "expected": null,
+            "ratio": null,
+            "low": null,
+            "high": null,
+            "verdict": "not enough data"
+          }
+        ]
+      },
+      {
+        "key": "wind",
+        "label": "Strong wind",
+        "plural": "windy hours",
+        "definition": "gusts of 11 m/s (about 40 km/h) or more",
+        "hours": 0,
+        "days": 0,
+        "enoughData": false,
+        "outcomes": [
+          {
+            "key": "cancellations",
+            "label": "cancelled",
+            "unit": "planned stops",
+            "observedRate": null,
+            "expectedRate": null,
+            "observed": null,
+            "expected": null,
+            "ratio": null,
+            "low": null,
+            "high": null,
+            "verdict": "not enough data"
+          },
+          {
+            "key": "late",
+            "label": "6+ minutes late",
+            "unit": "trains that ran",
+            "observedRate": null,
+            "expectedRate": null,
+            "observed": null,
+            "expected": null,
+            "ratio": null,
+            "low": null,
+            "high": null,
+            "verdict": "not enough data"
+          }
+        ]
+      },
+      {
+        "key": "cold",
+        "label": "Cold",
+        "plural": "cold hours",
+        "definition": "air temperature of 5 °C or below",
+        "hours": 0,
+        "days": 0,
+        "enoughData": false,
+        "outcomes": [
+          {
+            "key": "cancellations",
+            "label": "cancelled",
+            "unit": "planned stops",
+            "observedRate": null,
+            "expectedRate": null,
+            "observed": null,
+            "expected": null,
+            "ratio": null,
+            "low": null,
+            "high": null,
+            "verdict": "not enough data"
+          },
+          {
+            "key": "late",
+            "label": "6+ minutes late",
+            "unit": "trains that ran",
+            "observedRate": null,
+            "expectedRate": null,
+            "observed": null,
+            "expected": null,
+            "ratio": null,
+            "low": null,
+            "high": null,
+            "verdict": "not enough data"
+          }
+        ]
+      },
+      {
+        "key": "heat",
+        "label": "Heat",
+        "plural": "hot hours",
+        "definition": "air temperature of 25 °C or above",
+        "hours": 0,
+        "days": 0,
+        "enoughData": false,
+        "outcomes": [
+          {
+            "key": "cancellations",
+            "label": "cancelled",
+            "unit": "planned stops",
+            "observedRate": null,
+            "expectedRate": null,
+            "observed": null,
+            "expected": null,
+            "ratio": null,
+            "low": null,
+            "high": null,
+            "verdict": "not enough data"
+          },
+          {
+            "key": "late",
+            "label": "6+ minutes late",
+            "unit": "trains that ran",
+            "observedRate": null,
+            "expectedRate": null,
+            "observed": null,
+            "expected": null,
+            "ratio": null,
+            "low": null,
+            "high": null,
+            "verdict": "not enough data"
+          }
+        ]
+      }
+    ],
+    "answer": {
+      "short": "Not enough data yet.",
+      "detail": "No weather condition has enough paired hours to compare yet.",
+      "findings": []
+    }
   },
+  "daily": [],
   "pairedTimeline": [],
   "collection": {
     "pipelineCadenceMinutes": 15,
@@ -124,6 +284,10 @@
       "unclassified": 0,
       "cancelled": 0,
       "delayed": 66,
+      "late": 24,
+      "ran": 95,
+      "cancellationRate": 0.0,
+      "lateRate": 0.2526,
       "matchCoverage": 1.0,
       "coverageState": "READY",
       "positiveDelayRate": 0.6947,
@@ -169,6 +333,10 @@
       "unclassified": 2,
       "cancelled": 0,
       "delayed": 47,
+      "late": 32,
+      "ran": 59,
+      "cancellationRate": 0.0,
+      "lateRate": 0.5424,
       "matchCoverage": 0.7349,
       "coverageState": "DEGRADED",
       "positiveDelayRate": 0.7705,
@@ -214,6 +382,10 @@
       "unclassified": 0,
       "cancelled": 0,
       "delayed": 35,
+      "late": 10,
+      "ran": 51,
+      "cancellationRate": 0.0,
+      "lateRate": 0.1961,
       "matchCoverage": 1.0,
       "coverageState": "READY",
       "positiveDelayRate": 0.6863,
@@ -259,6 +431,10 @@
       "unclassified": 0,
       "cancelled": 2,
       "delayed": 73,
+      "late": 32,
+      "ran": 122,
+      "cancellationRate": 0.0161,
+      "lateRate": 0.2623,
       "matchCoverage": 1.0,
       "coverageState": "READY",
       "positiveDelayRate": 0.5887,
@@ -302,7 +478,7 @@
       "detail": "52800 retained city-hours",
       "reason": "The latest retained observation exceeds its freshness limit.",
       "latestAt": "2026-09-13T23:00:00+00:00",
-      "ageMinutes": 1512,
+      "ageMinutes": 118891,
       "quality": {
         "checks": 0,
         "warnings": 0,
@@ -315,7 +491,7 @@
       "detail": "353 retained timetable events",
       "reason": "The latest retained observation exceeds its freshness limit.",
       "latestAt": "2026-09-14T18:00:00+00:00",
-      "ageMinutes": 372,
+      "ageMinutes": 117751,
       "quality": {
         "checks": 0,
         "warnings": 0,
@@ -328,7 +504,7 @@
       "detail": "331 of 353 plans matched",
       "reason": "The latest retained observation exceeds its freshness limit.",
       "latestAt": "2026-09-14T18:00:00+00:00",
-      "ageMinutes": 372,
+      "ageMinutes": 117751,
       "quality": {
         "checks": 0,
         "warnings": 0,

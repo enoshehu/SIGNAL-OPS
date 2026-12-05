@@ -1,10 +1,15 @@
-const format = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 });
-const cityColours = ["#ff4d24", "#397a9e", "#88a61b", "#a15b9a"];
-const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+// SIGNAL//OPS dashboard. Every number on the page comes from data/summary.json,
+// which the pipeline rebuilds after each successful collection run. The page checks
+// for a new file every 60 seconds and re-renders all text, charts and tables.
 
-function total(rows, field) {
-  return rows.reduce((sum, row) => sum + Number(row[field] ?? 0), 0);
-}
+const REFRESH_SECONDS = 60;
+const STALE_AFTER_HOURS = 3;
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const number = new Intl.NumberFormat("en-GB");
+const CITY_COLOURS = { duesseldorf: "#c2410c", duisburg: "#0e7490", essen: "#4d7c0f", koeln: "#7e22ce" };
+const CONDITION_COLOURS = { rain: "#0e7490", wind: "#c2410c", cold: "#4338ca", heat: "#b91c1c" };
+
+const $ = (selector) => document.querySelector(selector);
 
 function escapeHTML(value) {
   return String(value)
@@ -15,363 +20,339 @@ function escapeHTML(value) {
     .replaceAll("'", "&#039;");
 }
 
-function colourFor(cityKey, cities) {
-  const index = Math.max(cities.findIndex((city) => city.key === cityKey), 0);
-  return cityColours[index % cityColours.length];
+function pct(value, digits = 1) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return "n/a";
+  return `${(Number(value) * 100).toFixed(digits)}%`;
 }
 
-function percent(value) {
-  return value === null || value === undefined ? "Not available" : `${format.format(Number(value) * 100)}%`;
+function change(ratio) {
+  const diff = Math.round((Number(ratio) - 1) * 100);
+  if (diff === 0) return "about the same";
+  return diff > 0 ? `${diff}% more` : `${Math.abs(diff)}% fewer`;
 }
 
-function timestamp(value) {
-  if (!value) return "Not available";
+function signed(ratio) {
+  const diff = Math.round((Number(ratio) - 1) * 100);
+  return `${diff > 0 ? "+" : ""}${diff}%`;
+}
+
+function day(value) {
+  if (!value) return "n/a";
+  return new Date(value.length === 10 ? `${value}T12:00:00Z` : value).toLocaleDateString("en-GB", {
+    day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
+  });
+}
+
+function dateTime(value) {
+  if (!value) return "n/a";
   return `${new Date(value).toLocaleString("en-GB", {
-    day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC",
+    day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC",
   })} UTC`;
 }
 
-function renderMetrics(rows) {
-  const plans = total(rows, "plans");
-  const matched = total(rows, "matched");
-  const delayed = total(rows, "delayed");
-  const cancelled = total(rows, "cancelled");
-  const weightedDelay = delayed
-    ? rows.reduce((sum, row) => sum + Number(row.positiveDelayMinutesTotal ?? 0), 0) / delayed
-    : null;
-  const metrics = [
-    ["Planned events", format.format(plans), "Retained timetable slice", "#397a9e"],
-    ["Match coverage", percent(plans ? matched / plans : null), `${format.format(matched)} of ${format.format(plans)} plans matched`, "#88a61b"],
-    ["Positive delay rate", percent(matched ? delayed / matched : null), weightedDelay === null ? "Among matched events · mean unavailable" : `${format.format(weightedDelay)} min mean among positive delays`, "#ff4d24"],
-    ["Cancellations", format.format(cancelled), matched ? `${format.format((cancelled / matched) * 100)}% of matched events` : "Not available", "#a15b9a"],
-  ];
-
-  document.querySelector("#metrics").innerHTML = metrics
-    .map(
-      ([label, value, note, colour], index) => `
-        <article class="metric" data-index="0${index + 1}" style="--metric-color:${colour}">
-          <span>${escapeHTML(label)}<i aria-hidden="true"></i></span>
-          <strong>${escapeHTML(value)}</strong>
-          <small>${escapeHTML(note)}</small>
-        </article>`,
-    )
-    .join("");
+function sum(rows, field) {
+  return rows.reduce((total, row) => total + Number(row[field] ?? 0), 0);
 }
 
-function renderCities(rows, allCities) {
-  const maxShare = Math.max(
-    ...rows.map((row) => (row.matched ? row.delayed / row.matched : 0)),
-    0.01,
-  );
+/* ---------- 1. Answer ---------- */
 
-  document.querySelector("#delay-chart").innerHTML = rows
-    .map((row, index) => {
-      const share = row.matched ? row.delayed / row.matched : 0;
-      const colour = colourFor(row.key, allCities);
+function renderAnswer(data) {
+  const effect = data.weatherEffect;
+  $("#answer-short").textContent = effect.answer.short;
+  $("#answer-detail").textContent = effect.answer.detail;
+  $("#hero-meta").textContent = effect.pairedHours
+    ? `Based on ${number.format(effect.pairedHours)} station-hours over ${effect.days} days ` +
+      `(${day(effect.window.start)} – ${day(effect.window.end)}). ` +
+      `This page was last published on ${dateTime(data.generatedAt)}.`
+    : `No station-hours with both weather and railway data yet. Published ${dateTime(data.generatedAt)}.`;
+
+  const latest = [data.latestDbAt, data.latestDwdAt].filter(Boolean).sort()[0];
+  const freshness = $("#freshness");
+  if (!latest) {
+    freshness.textContent = "";
+    return;
+  }
+  const ageHours = (Date.now() - new Date(latest).getTime()) / 3_600_000;
+  freshness.classList.toggle("stale", ageHours > STALE_AFTER_HOURS);
+  freshness.textContent = ageHours > STALE_AFTER_HOURS
+    ? `Data collection is currently paused. The newest data is from ${dateTime(latest)}, so the numbers below are frozen at that point.`
+    : `Live: the newest data is from ${dateTime(latest)}, ${Math.max(1, Math.round(ageHours * 60))} minutes ago.`;
+}
+
+/* ---------- 2. Key figures ---------- */
+
+function renderFigures(data) {
+  const cities = data.cities;
+  const planned = sum(cities, "plans");
+  const ran = sum(cities, "ran");
+  $("#fig-stops").textContent = number.format(planned);
+  $("#fig-cancel").textContent = pct(planned ? sum(cities, "cancelled") / planned : null);
+  $("#fig-late").textContent = pct(ran ? sum(cities, "late") / ran : null);
+  $("#fig-hours").textContent = number.format(data.pairedHours);
+}
+
+/* ---------- 3. Chart 1: conditions ---------- */
+
+function verdictBadge(condition) {
+  if (!condition.enoughData) return `<span class="badge wait">Not enough data yet</span>`;
+  const more = condition.outcomes.filter((outcome) => outcome.verdict === "more");
+  const fewer = condition.outcomes.filter((outcome) => outcome.verdict === "fewer");
+  if (more.length) return `<span class="badge more">Clear: more ${more.map((o) => o.key === "late" ? "late trains" : "cancellations").join(" and ")}</span>`;
+  if (fewer.length) return `<span class="badge fewer">Clear: less disruption</span>`;
+  return `<span class="badge none">No clear difference</span>`;
+}
+
+function outcomeSentence(condition, outcome) {
+  const what = outcome.key === "cancellations"
+    ? ["of planned stops were cancelled", "cancellations"]
+    : ["of trains that ran were 6+ minutes late", "late trains"];
+  const range = outcome.low !== null
+    ? ` Allowing for chance, the true difference is likely between ${signed(outcome.low)} and ${signed(outcome.high)}` +
+      (outcome.verdict === "no clear difference" ? ", which includes zero, so it is not a clear difference." : ".")
+    : "";
+  return `In ${condition.plural}, ${pct(outcome.observedRate)} ${what[0]}, compared with ` +
+    `${pct(outcome.expectedRate)} in normal hours at the same stations and times: ${change(outcome.ratio)} ${what[1]}.${range}`;
+}
+
+function renderConditions(data) {
+  const effect = data.weatherEffect;
+  const scale = {};
+  effect.conditions.forEach((condition) => condition.outcomes.forEach((outcome) => {
+    scale[outcome.key] = Math.max(scale[outcome.key] ?? 0, outcome.observedRate ?? 0, outcome.expectedRate ?? 0);
+  }));
+
+  $("#conditions").innerHTML = effect.conditions.map((condition) => {
+    const colour = CONDITION_COLOURS[condition.key] ?? "#334155";
+    const header = `
+      <header>
+        <h3>${escapeHTML(condition.label)}</h3>
+        ${verdictBadge(condition)}
+      </header>
+      <p class="definition">Counted as ${escapeHTML(condition.definition)}. Seen in
+        <b>${number.format(condition.hours)}</b> station-hours on <b>${number.format(condition.days)}</b> different days.</p>`;
+    if (!condition.enoughData) {
+      return `<article class="condition" style="--accent:${colour}">${header}
+        <p class="waiting">A fair test needs at least ${effect.minimumHours} ${escapeHTML(condition.plural)} on
+        ${effect.minimumDays} different days. This card fills in automatically as data arrives.</p></article>`;
+    }
+    const rows = condition.outcomes.map((outcome) => {
+      const max = scale[outcome.key] || 1;
+      const label = outcome.key === "cancellations" ? "Cancelled" : "6+ min late";
       return `
-        <div class="bar-row" style="--city-color:${colour}">
-          <span class="bar-name"><i class="city-symbol" aria-hidden="true"></i>${escapeHTML(row.name)}</span>
-          <div class="bar-track" role="img" aria-label="${escapeHTML(row.name)}: ${format.format(share * 100)} percent of matched events had a positive delay">
-            <div class="bar-fill" style="width:${(share / maxShare) * 100}%;animation-delay:${index * 90}ms"></div>
+        <div class="outcome">
+          <h4>${label}</h4>
+          <div class="pair" role="img" aria-label="${escapeHTML(label)}: ${pct(outcome.expectedRate)} in normal hours, ${pct(outcome.observedRate)} in ${escapeHTML(condition.plural)}">
+            <div class="bar-line"><span>Normal</span><div class="track"><i class="fill normal" style="width:${(outcome.expectedRate / max) * 100}%"></i></div><b>${pct(outcome.expectedRate)}</b></div>
+            <div class="bar-line"><span>${escapeHTML(condition.label)}</span><div class="track"><i class="fill" style="width:${(outcome.observedRate / max) * 100}%"></i></div><b>${pct(outcome.observedRate)}</b></div>
           </div>
-          <b>${format.format(share * 100)}%</b>
+          <p>${escapeHTML(outcomeSentence(condition, outcome))}</p>
         </div>`;
-    })
-    .join("");
+    }).join("");
+    return `<article class="condition" style="--accent:${colour}">${header}${rows}</article>`;
+  }).join("");
 
-  document.querySelector("#city-table").innerHTML = rows
-    .map((row) => {
-      const colour = colourFor(row.key, allCities);
-      return `
-        <tr style="--city-color:${colour}">
-          <td><span class="table-city"><i class="city-symbol" aria-hidden="true"></i>${escapeHTML(row.name)}</span></td>
-          <td>${format.format(row.plans)}</td>
-          <td>${format.format(row.matched)}</td>
-          <td><span class="coverage-state ${String(row.coverageState).toLowerCase()}">${percent(row.matchCoverage)}${row.coverageState === "DEGRADED" ? " warning" : ""}</span></td>
-          <td>${format.format(row.classified)}</td>
-          <td>${row.meanDelay === null ? "Not available" : `${format.format(row.meanDelay)} min`}</td>
-          <td>${row.maxDelay === null ? "Not available" : `${format.format(row.maxDelay)} min`}</td>
-        </tr>`;
-    })
-    .join("");
+  const tests = effect.conditions.filter((c) => c.enoughData).length * 2;
+  $("#limit-tests").textContent = tests
+    ? `We currently run ${tests} comparisons. With that many, roughly one in twenty can look clear by pure chance, so a single borderline result deserves caution.`
+    : "Once enough data arrives, several comparisons run at once, so one of them can look clear by chance.";
 }
 
-function renderRoute(cities, select) {
-  const route = document.querySelector("#route-map");
-  route.innerHTML = `<div class="route-track" aria-hidden="true"></div>${cities
-      .map(
-        (city, index) => `
-          <button class="route-stop" type="button" data-city="${escapeHTML(city.key)}" aria-pressed="true" style="--route-color:${cityColours[index % cityColours.length]}">
-            <span>${escapeHTML(city.name)}</span>
-            <small>${format.format(city.plans)} plans</small>
-          </button>`,
-      )
-      .join("")}`;
+/* ---------- 4. Chart 2: daily ---------- */
 
-  route.querySelectorAll(".route-stop").forEach((button) => {
-    button.addEventListener("click", () => {
-      select.value = button.dataset.city;
-      select.dispatchEvent(new Event("change"));
-      document.querySelector("#cities").scrollIntoView({
-        behavior: reduceMotion ? "auto" : "smooth",
-        block: "start",
-      });
-    });
-  });
+function renderDaily(data) {
+  const days = (data.daily ?? []).filter((d) => d.cancellationRate !== null);
+  const target = $("#daily-chart");
+  if (days.length < 2) {
+    target.innerHTML = `<p class="waiting">The day-by-day chart appears after two days of paired data.</p>`;
+    $("#daily-caption").textContent = "";
+    return;
+  }
+  const width = 960;
+  const height = 320;
+  const left = 46;
+  const right = 46;
+  const top = 16;
+  const lineBottom = 210;
+  const barTop = 236;
+  const barBottom = 296;
+  const maxRate = Math.max(...days.map((d) => d.cancellationRate), 0.05);
+  const tickStep = maxRate > 0.2 ? 0.1 : 0.05;
+  const yMax = Math.ceil(maxRate / tickStep) * tickStep;
+  const maxGust = Math.max(...days.map((d) => d.maxGustMs), 1);
+  const step = (width - left - right) / (days.length - 1);
+  const x = (i) => left + i * step;
+  const y = (rate) => lineBottom - (rate / yMax) * (lineBottom - top);
+  const path = days.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(d.cancellationRate).toFixed(1)}`).join("");
+  const tickValues = Array.from({ length: Math.round(yMax / tickStep) + 1 }, (_, i) => i * tickStep);
+  const ticks = tickValues.map((t) => `
+    <line x1="${left}" x2="${width - right}" y1="${y(t)}" y2="${y(t)}" class="grid"/>
+    <text x="${left - 8}" y="${y(t) + 4}" text-anchor="end">${Math.round(t * 100)}%</text>`).join("");
+  const barWidth = Math.max(2, step * 0.7);
+  const bars = days.map((d, i) => {
+    const h = (d.maxGustMs / maxGust) * (barBottom - barTop);
+    return `<rect class="gust" x="${(x(i) - barWidth / 2).toFixed(1)}" y="${(barBottom - h).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${h.toFixed(1)}"><title>${day(d.date)}: strongest gust ${d.maxGustMs} m/s</title></rect>`;
+  }).join("");
+  const points = days.map((d, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(d.cancellationRate).toFixed(1)}" r="3"><title>${day(d.date)}: ${pct(d.cancellationRate)} cancelled, ${pct(d.lateRate)} late, gusts up to ${d.maxGustMs} m/s</title></circle>`).join("");
+  const labelEvery = Math.max(1, Math.round(days.length / 6));
+  const dates = days.map((d, i) => (i % labelEvery === 0 && days.length - 1 - i >= labelEvery / 2) || i === days.length - 1
+    ? `<text x="${x(i)}" y="${height - 4}" text-anchor="middle">${new Date(`${d.date}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}</text>` : "").join("");
+
+  const worst = days.reduce((a, b) => (b.cancellationRate > a.cancellationRate ? b : a));
+  const windiest = days.reduce((a, b) => (b.maxGustMs > a.maxGustMs ? b : a));
+  const average = sum(days, "cancellationRate") / days.length;
+
+  target.innerHTML = `
+    <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Daily share of cancelled stops from ${day(days[0].date)} to ${day(days.at(-1).date)}, with daily strongest wind gust. Worst day ${day(worst.date)} at ${pct(worst.cancellationRate)}.">
+      ${ticks}
+      <text x="${left}" y="${barTop - 6}" class="axis-label">Strongest gust (up to ${maxGust} m/s)</text>
+      ${bars}
+      <path d="${path}" class="line"/>
+      ${points}
+      ${dates}
+    </svg>`;
+  $("#daily-caption").textContent =
+    `On an average day, ${pct(average)} of planned stops were cancelled. The worst day was ${day(worst.date)}, ` +
+    `with ${pct(worst.cancellationRate)} cancelled and gusts up to ${worst.maxGustMs} m/s. The windiest day was ` +
+    `${day(windiest.date)} (${windiest.maxGustMs} m/s), when ${pct(windiest.cancellationRate)} were cancelled. ` +
+    `Hover over a point for the exact figures.`;
 }
 
-function reading(value, unit, digits = 1) {
-  return value === null || value === undefined
-    ? "Not available"
-    : `${Number(value).toFixed(digits)} ${unit}`;
+/* ---------- 5. Chart 3: stations ---------- */
+
+function stationBars(cities, field) {
+  const max = Math.max(...cities.map((c) => c[field] ?? 0), 0.01);
+  return cities.map((city) => `
+    <div class="bar-line" style="--accent:${CITY_COLOURS[city.key]}">
+      <span>${escapeHTML(city.name)}</span>
+      <div class="track" role="img" aria-label="${escapeHTML(city.name)}: ${pct(city[field])}"><i class="fill" style="width:${((city[field] ?? 0) / max) * 100}%"></i></div>
+      <b>${pct(city[field])}</b>
+    </div>`).join("");
+}
+
+function renderStations(data) {
+  const cities = data.cities.filter((c) => c.plans > 0);
+  if (!cities.length) return;
+  const byCancel = [...cities].sort((a, b) => b.cancellationRate - a.cancellationRate);
+  const byLate = [...cities].sort((a, b) => b.lateRate - a.lateRate);
+  $("#stations-sentence").textContent =
+    `${byCancel[0].name} had the most cancellations (${pct(byCancel[0].cancellationRate)} of planned stops), ` +
+    `${(byCancel[0].cancellationRate / Math.max(byCancel.at(-1).cancellationRate, 0.0001)).toFixed(1)} times as many as ` +
+    `${byCancel.at(-1).name} (${pct(byCancel.at(-1).cancellationRate)}). ${byLate[0].name} had the most late trains ` +
+    `(${pct(byLate[0].lateRate)}); ${byLate.at(-1).name} had the fewest (${pct(byLate.at(-1).lateRate)}).`;
+  $("#station-cancel").innerHTML = stationBars(cities, "cancellationRate");
+  $("#station-late").innerHTML = stationBars(cities, "lateRate");
+  $("#station-table").innerHTML = cities.map((city) => `
+    <tr>
+      <th scope="row"><i class="dot" style="background:${CITY_COLOURS[city.key]}"></i>${escapeHTML(city.name)}</th>
+      <td>${number.format(city.plans)}</td>
+      <td>${number.format(city.cancelled)} (${pct(city.cancellationRate)})</td>
+      <td>${number.format(city.ran)}</td>
+      <td>${number.format(city.late)} (${pct(city.lateRate)})</td>
+      <td>${pct(city.matchCoverage)}</td>
+    </tr>`).join("");
+}
+
+/* ---------- 6. Weather now ---------- */
+
+function reading(value, unit) {
+  return value === null || value === undefined ? "n/a" : `${Number(value).toFixed(1)} ${unit}`;
 }
 
 function renderWeather(cities) {
-  document.querySelector("#weather-grid").innerHTML = cities
-    .map((city) => {
-      const observed = city.latestWeatherAt ? new Date(city.latestWeatherAt) : null;
-      const observedLabel = observed
-        ? `${observed.toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} UTC`
-        : "No retained reading";
-      const provenance = Object.values(city.weatherProvenance ?? {});
-      const stations = [...new Map(provenance.map((item) => [item.station, item])).values()];
-      const stationLabel = stations.length
-        ? stations.map((item) => `${item.station} — ${item.role}${item.provisional ? " (provisional live value)" : " (final CDC value)"}`).join("; ")
-        : "Station provenance not available";
-      return `
-        <article class="weather-reading" style="--city-color:${colourFor(city.key, cities)}">
-          <header><h3>${escapeHTML(city.name)}</h3><i aria-hidden="true"></i></header>
-          <dl>
-            <div><dt>Temperature</dt><dd>${escapeHTML(reading(city.temperature, "°C"))}</dd></div>
-            <div><dt>Humidity</dt><dd>${escapeHTML(reading(city.humidity, "%"))}</dd></div>
-            <div><dt>Rain</dt><dd>${escapeHTML(reading(city.precipitation, "mm"))}</dd></div>
-            <div><dt>Wind</dt><dd>${escapeHTML(reading(city.windSpeed, "m/s"))}</dd></div>
-            <div><dt>Gust</dt><dd>${escapeHTML(reading(city.windGust, "m/s"))}</dd></div>
-          </dl>
-          <p>${escapeHTML(observedLabel)} · ${format.format(city.weatherHours ?? 0)} retained hours</p>
-          <small class="station-provenance">Weather proxy: ${escapeHTML(stationLabel)}</small>
-        </article>`;
-    })
-    .join("");
+  $("#weather-grid").innerHTML = cities.map((city) => `
+    <article class="weather-card" style="--accent:${CITY_COLOURS[city.key]}">
+      <h3>${escapeHTML(city.name)}</h3>
+      <dl>
+        <div><dt>Temperature</dt><dd>${reading(city.temperature, "°C")}</dd></div>
+        <div><dt>Rain (hour)</dt><dd>${reading(city.precipitation, "mm")}</dd></div>
+        <div><dt>Wind</dt><dd>${reading(city.windSpeed, "m/s")}</dd></div>
+        <div><dt>Gusts</dt><dd>${reading(city.windGust, "m/s")}</dd></div>
+      </dl>
+      <p>Measured at <b>${escapeHTML(city.weatherStation ?? "n/a")}</b> · ${dateTime(city.latestWeatherAt)}</p>
+    </article>`).join("");
 }
 
-function updateRoute(selectedCity) {
-  document.querySelectorAll(".route-stop").forEach((button) => {
-    const active = selectedCity === "all" || button.dataset.city === selectedCity;
-    button.classList.toggle("active", active);
-    button.setAttribute("aria-pressed", String(active));
-  });
-}
+/* ---------- 7. Data quality ---------- */
 
-function renderSources(sources) {
-  document.querySelector("#source-list").innerHTML = sources
-    .map((source, index) => {
-      const state = String(source.state).toLowerCase();
-      return `
-        <article class="source">
-          <div class="source-head">
-            <span class="source-number">SRC 0${index + 1}</span>
-            <span class="source-state ${state}">${escapeHTML(source.state)}</span>
-          </div>
-          <h3>${escapeHTML(source.name)}</h3>
-          <small>${escapeHTML(source.detail)}</small>
-          <p>${escapeHTML(source.reason ?? "")}</p>
-        </article>`;
-    })
-    .join("");
-}
+const CHECK_TEXT = {
+  pairedHours: ["Enough data in total", "At least one week of station-hours across all stations.", (v) => `${number.format(v)} station-hours`],
+  pairedHoursPerCity: ["Enough data at every station", "No station is left with too few hours to compare.", (v) => `lowest station: ${number.format(v)} hours`],
+  overlapSpanHours: ["Covers more than a few days", "Short windows can be dominated by one event.", (v) => `${number.format(v)} hours from first to last`],
+  overlapCoverage: ["Few gaps in collection", "Share of all possible station-hours that were actually collected. Gaps happen when GitHub's scheduler skips runs.", (v) => `${pct(v, 0)} collected`],
+  matchCoverage: ["Live updates found for most stops", "Planned stops without a DB live update can't be classified as on time or late.", (v) => `lowest station: ${pct(v, 0)}`],
+  sourceHealth: ["All sources up to date", "Weather and railway data both arrived recently and passed format checks.", (v) => (v ? "yes" : "no")],
+};
 
-function renderMission(data) {
-  const goal = data.liveGoal;
-  const progress = Math.min(100, Math.max(0, Number(goal.progress ?? 0) * 100));
-  const dial = document.querySelector("#goal-dial");
-  dial.style.setProperty("--goal-progress", `${progress * 3.6}deg`);
-  document.querySelector("#goal-percent").textContent = `${format.format(progress)}%`;
-  document.querySelector("#goal-count").textContent =
-    `${format.format(goal.currentPairedHours)} / ${format.format(goal.targetPairedHours)} paired city-hours`;
-  document.querySelector("#goal-state").textContent = goal.state;
-}
-
-function renderPairedTimeline(data) {
-  const samples = data.pairedTimeline ?? [];
-  const target = document.querySelector("#paired-timeline");
-  if (!samples.length) {
-    target.innerHTML = `
-      <div class="timeline-empty">
-        <b>Waiting for the first matching city-hour</b>
-        <p>Weather and railway records remain separate until their city and UTC hour match exactly.</p>
-      </div>`;
-    return;
-  }
-  target.innerHTML = samples.map((sample) => {
-    const city = data.cities.find((item) => item.key === sample.city);
-    const weather = sample.weather;
-    const rail = sample.rail;
-    return `
-      <article class="paired-sample" style="--city-color:${colourFor(sample.city, data.cities)}">
-        <header><span>${escapeHTML(city?.name ?? sample.city)}</span><time>${escapeHTML(timestamp(sample.hourUtc))}</time></header>
-        <div class="sample-bridge">
-          <section><small>DWD proxy</small><strong>${escapeHTML(reading(weather.temperature, "°C"))}</strong><p>${escapeHTML(reading(weather.precipitation, "mm"))} rain · ${escapeHTML(reading(weather.windSpeed, "m/s"))} wind</p></section>
-          <i aria-hidden="true">×</i>
-          <section><small>DB operations</small><strong>${percent(rail.positiveDelayRate)}</strong><p>${format.format(rail.delayed)} delayed · ${format.format(rail.cancelled)} cancelled · ${rail.meanPositiveDelay === null ? "mean unavailable" : `${format.format(rail.meanPositiveDelay)} min mean`}</p></section>
-        </div>
-      </article>`;
+function renderTrust(data) {
+  const criteria = data.readiness.criteria;
+  const passed = criteria.filter((c) => c.passed).length;
+  $("#trust-sentence").textContent =
+    `${passed} of ${criteria.length} checks pass. ` +
+    (passed === criteria.length
+      ? "The data meets every quality target."
+      : "Open checks don't block the answer, but mean it should be read as provisional.");
+  $("#checks").innerHTML = criteria.map((criterion) => {
+    const [title, why, show] = CHECK_TEXT[criterion.key] ?? [criterion.label, "", (v) => String(v)];
+    const target = typeof criterion.required === "boolean" ? "" : ` · target ${criterion.key.endsWith("Coverage") ? pct(criterion.required, 0) : number.format(criterion.required)}`;
+    return `<li class="${criterion.passed ? "pass" : "open"}">
+      <b>${criterion.passed ? "Pass" : "Open"}</b>
+      <div><h3>${escapeHTML(title)}</h3><p>${escapeHTML(why)}</p><small>Now: ${escapeHTML(show(criterion.actual))}${target}</small></div>
+    </li>`;
   }).join("");
+  $("#sources").innerHTML = data.sources.filter((s) => s.name !== "Paired analysis").map((source) => `
+    <article><span class="state ${String(source.state).toLowerCase()}">${escapeHTML(source.state)}</span>
+      <h3>${escapeHTML(source.name)}</h3><p>Latest data: ${dateTime(source.latestAt)}</p></article>`).join("");
 }
 
-function renderCompleteness(data) {
-  const values = data.completeness;
-  const steps = [
-    ["Planned", values.planned, "DB timetable events retained"],
-    ["Matched", values.matched, `${percent(values.matchCoverage)} of plans have a DB change record`],
-    ["Classified", values.classified, `${format.format(values.unclassified)} matched events still lack a usable outcome`],
-    ["Positive delay", values.delayed, `${format.format(values.cancelled)} cancellations reported separately`],
-  ];
-  document.querySelector("#completeness-flow").innerHTML = steps.map(([label, value, note], index) => `
-    <article><span>0${index + 1}</span><h3>${escapeHTML(label)}</h3><strong>${format.format(value)}</strong><p>${escapeHTML(note)}</p></article>
-  `).join("");
-}
+/* ---------- Load and refresh ---------- */
 
-function renderCollection(data) {
-  const windows = data.windows;
-  const provenance = data.provenance;
-  const windowLabel = (window) => window.start ? `${timestamp(window.start)} → ${timestamp(window.end)}` : "No shared window";
-  const details = [
-    ["Collection schedule", `Nominally every ${data.collection.pipelineCadenceMinutes} minutes`, "GitHub Actions fetches and processes due sources; schedules may queue."],
-    ["Browser polling", `Every ${data.collection.browserPollSeconds} seconds`, "This only checks for a newly published JSON file. It does not recollect source data."],
-    ["Latest DWD observation", timestamp(data.latestDwdAt), `Weather window: ${windowLabel(windows.weather)}`],
-    ["Latest DB observation", timestamp(data.latestDbAt), `Rail window: ${windowLabel(windows.rail)}`],
-    ["Paired overlap", windowLabel(windows.overlap), `${format.format(windows.overlap.cityHours)} paired city-hours`],
-    ["Deployment provenance", provenance.gitSha === "unknown" ? "Local / unavailable" : provenance.gitSha.slice(0, 12), `Workflow ${provenance.workflowRunId} · database updated ${timestamp(provenance.dataDatabaseUpdatedAt)}`],
-  ];
-  document.querySelector("#collection-grid").innerHTML = details.map(([label, value, note]) => `
-    <article><span>${escapeHTML(label)}</span><strong>${escapeHTML(value)}</strong><p>${escapeHTML(note)}</p></article>
-  `).join("");
-  document.querySelector("#readiness-list").innerHTML = data.readiness.criteria.map((criterion) => `
-    <li class="${criterion.passed ? "passed" : "open"}"><b>${criterion.passed ? "Pass" : "Open"}</b><span>${escapeHTML(criterion.label)}</span><small>Actual: ${escapeHTML(criterion.actual)} · required: ${escapeHTML(criterion.required)}</small></li>
-  `).join("");
-}
-
-function configureTheme() {
-  const root = document.documentElement;
-  const button = document.querySelector("#theme-toggle");
-  const stored = localStorage.getItem("signalops-theme");
-  const preferredNight = window.matchMedia("(prefers-color-scheme: dark)").matches;
-  const initial = stored ?? (preferredNight ? "night" : "day");
-
-  function setTheme(theme) {
-    const night = theme === "night";
-    root.dataset.theme = theme;
-    button.setAttribute("aria-pressed", String(night));
-    button.setAttribute("aria-label", `Switch to ${night ? "day" : "night"} shift`);
-    button.querySelector("b").textContent = night ? "Day shift" : "Night shift";
-    document.querySelector('meta[name="theme-color"]').content = night ? "#101512" : "#e8e3d6";
-  }
-
-  setTheme(initial);
-  button.addEventListener("click", () => {
-    const next = root.dataset.theme === "night" ? "day" : "night";
-    localStorage.setItem("signalops-theme", next);
-    setTheme(next);
-  });
-}
-
-let dashboardData;
-let selectedCity = "all";
-let secondsUntilRefresh = 60;
+let lastGenerated;
+let secondsLeft = REFRESH_SECONDS;
 
 async function loadData() {
-  const refreshButton = document.querySelector("#data-refresh");
-  const previousSnapshot = dashboardData?.generatedAt;
-  refreshButton.disabled = true;
-  refreshButton.textContent = "Checking published data…";
-  const response = await fetch(`data/summary.json?checked=${Date.now()}`, { cache: "no-store" });
-  if (!response.ok) throw new Error("Dashboard data could not be loaded");
+  const button = $("#data-refresh");
+  button.disabled = true;
+  const response = await fetch(`data/summary.json?t=${Date.now()}`, { cache: "no-store" });
+  if (!response.ok) throw new Error("The published data could not be loaded.");
   const data = await response.json();
-  dashboardData = data;
-  const generatedAt = new Date(data.generatedAt);
 
-  document.querySelector("#generated").textContent =
-    `${generatedAt.toLocaleString("en-GB", {
-      day: "2-digit",
-      month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-      timeZone: "UTC",
-    })} UTC`;
-  document.querySelector("#project-status").textContent = data.status;
-  document.querySelector("#paired-hours").textContent = format.format(data.pairedHours);
-  document.querySelector("#notice-text").textContent = data.notice;
-  document.querySelector("#checked").textContent = new Date().toLocaleTimeString("en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
-  document.querySelector("#refresh-result").textContent = previousSnapshot
-    ? previousSnapshot === data.generatedAt
-      ? "Rail and weather are already on the latest joint snapshot."
-      : "A new joint rail and weather snapshot was loaded."
-    : "Rail and weather loaded from one published snapshot.";
-
-  const hasOverlap = Number(data.pairedHours) > 0;
-  const joinCore = document.querySelector("#join-core");
-  joinCore.classList.toggle("connected", hasOverlap);
-  document.querySelector("#join-symbol").textContent = hasOverlap ? "✓" : "×";
-  document.querySelector("#join-state").textContent = hasOverlap
-    ? `${format.format(data.pairedHours)} paired hours available`
-    : "Waiting for matching hours";
-
-  renderSources(data.sources);
+  renderAnswer(data);
+  renderFigures(data);
+  renderConditions(data);
+  renderDaily(data);
+  renderStations(data);
   renderWeather(data.cities);
-  renderCompleteness(data);
-  renderCollection(data);
-  renderMission(data);
-  renderPairedTimeline(data);
+  renderTrust(data);
+  $("#provenance").textContent = `Published ${dateTime(data.generatedAt)} · build ${String(data.provenance.gitSha).slice(0, 7)}`;
 
-  const select = document.querySelector("#city-select");
-  select.replaceChildren(new Option("All four cities", "all"));
-  data.cities.forEach((city) => select.add(new Option(city.name, city.key)));
-  select.value = data.cities.some((city) => city.key === selectedCity) ? selectedCity : "all";
-  renderRoute(data.cities, select);
-
-  const render = () => {
-    const rows =
-      select.value === "all"
-        ? dashboardData.cities
-        : dashboardData.cities.filter((city) => city.key === select.value);
-    renderMetrics(rows);
-    renderCities(rows, dashboardData.cities);
-    updateRoute(select.value);
-    selectedCity = select.value;
-  };
-
-  select.onchange = render;
-  render();
-  secondsUntilRefresh = 60;
-  refreshButton.disabled = false;
-  refreshButton.textContent = "Refresh rail + weather";
-}
-
-async function start() {
-  configureTheme();
-  const refreshButton = document.querySelector("#data-refresh");
-  refreshButton.addEventListener("click", () => loadData().catch(showError));
-  await loadData();
-  window.setInterval(() => {
-    secondsUntilRefresh -= 1;
-    if (secondsUntilRefresh <= 0) loadData().catch(showError);
-    else if (!refreshButton.disabled) refreshButton.textContent = `Refresh rail + weather · ${secondsUntilRefresh}s`;
-  }, 1000);
+  $("#refresh-result").textContent = lastGenerated && lastGenerated !== data.generatedAt
+    ? "New data loaded."
+    : `Next automatic check in ${REFRESH_SECONDS} seconds.`;
+  lastGenerated = data.generatedAt;
+  secondsLeft = REFRESH_SECONDS;
+  button.disabled = false;
 }
 
 function showError(error) {
-  document.querySelector("#notice-text").textContent = error.message;
-  document.querySelector("#project-status").textContent = "DATA ERROR";
-  document.querySelector("#join-state").textContent = "Data unavailable";
-  const refreshButton = document.querySelector("#data-refresh");
-  secondsUntilRefresh = 60;
-  refreshButton.disabled = false;
-  refreshButton.textContent = "Try again";
+  $("#answer-short").textContent = "Data unavailable";
+  $("#answer-detail").textContent = error.message;
+  $("#data-refresh").disabled = false;
 }
 
-start().catch(showError);
+document.querySelectorAll('a[href^="#"]').forEach((link) => {
+  link.addEventListener("click", (event) => {
+    const target = document.querySelector(link.getAttribute("href"));
+    if (!target) return;
+    event.preventDefault();
+    target.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+    target.setAttribute("tabindex", "-1");
+    target.focus({ preventScroll: true });
+  });
+});
+
+$("#data-refresh").addEventListener("click", () => loadData().catch(showError));
+window.setInterval(() => {
+  secondsLeft -= 1;
+  if (secondsLeft <= 0) loadData().catch(showError);
+}, 1000);
+loadData().catch(showError);

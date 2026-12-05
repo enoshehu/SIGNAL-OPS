@@ -53,7 +53,7 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(essen["temperature"], 21.5)
         self.assertEqual(essen["weatherHours"], 1)
         self.assertEqual(essen["windGust"], 8.2)
-        self.assertEqual(payload["schemaVersion"], 2)
+        self.assertEqual(payload["schemaVersion"], 3)
         self.assertEqual(payload["windows"]["weather"]["start"], "2026-09-13T10:00:00+00:00")
         self.assertEqual(payload["windows"]["rail"]["end"], "2026-09-14T10:00:00+00:00")
         self.assertIsNone(payload["windows"]["overlap"]["start"])
@@ -76,7 +76,8 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(payload["pairedHours"], 1)
         self.assertEqual(payload["status"], "OVERLAP DETECTED")
         self.assertFalse(payload["readiness"]["ready"])
-        self.assertEqual(payload["liveGoal"]["currentPairedHours"], 1)
+        self.assertEqual(payload["weatherEffect"]["pairedHours"], 1)
+        self.assertEqual(payload["weatherEffect"]["answer"]["short"], "Not enough data yet.")
         self.assertEqual(len(payload["pairedTimeline"]), 1)
         self.assertTrue(payload["collection"]["atomicPublication"])
 

@@ -19,6 +19,7 @@ COLUMNS = (
     "classified_change_events",
     "cancelled_events",
     "delayed_events",
+    "late_events",
     "positive_delay_minutes_total",
     "average_delay_minutes",
     "maximum_delay_minutes",
@@ -200,6 +201,10 @@ def hourly_summary(database: Path) -> list[dict[str, object]]:
                             AND julianday(s.current_at) > julianday(s.planned_at)
                       THEN 1 ELSE 0 END) AS delayed_events,
              SUM(CASE WHEN s.change_status != 'cancelled'
+                            AND s.current_at IS NOT NULL
+                            AND (julianday(s.current_at) - julianday(s.planned_at)) * 1440 > 5.5
+                      THEN 1 ELSE 0 END) AS late_events,
+             SUM(CASE WHEN s.change_status != 'cancelled'
                             AND julianday(s.current_at) > julianday(s.planned_at)
                       THEN (julianday(s.current_at) - julianday(s.planned_at)) * 1440
                       ELSE 0 END) AS positive_delay_minutes_total,
@@ -224,7 +229,8 @@ def hourly_summary(database: Path) -> list[dict[str, object]]:
     SELECT h.city, h.hour_utc, r.rail_station, w.weather_station,
            r.planned_arrivals, r.planned_departures, r.planned_events,
            r.matched_change_events, r.classified_change_events,
-           r.cancelled_events, r.delayed_events, r.positive_delay_minutes_total,
+           r.cancelled_events, r.delayed_events, r.late_events,
+           r.positive_delay_minutes_total,
            r.average_delay_minutes, r.maximum_delay_minutes,
            w.air_temperature_c, w.relative_humidity_pct, w.precipitation_mm,
            w.wind_speed_m_s, w.wind_gust_m_s, w.wind_direction_deg,

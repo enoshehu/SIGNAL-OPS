@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -36,7 +37,7 @@ def prune_database(database: Path, cutoff: datetime) -> int:
     cutoff_iso = cutoff_utc.isoformat()
     cutoff_dwd = cutoff_utc.strftime("%Y%m%d%H")
     deleted = 0
-    with sqlite3.connect(database) as connection:
+    with closing(sqlite3.connect(database)) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
         tables = _tables(connection)
         with connection:
@@ -141,8 +142,20 @@ def prune_database(database: Path, cutoff: datetime) -> int:
         violations = connection.execute("PRAGMA foreign_key_check").fetchall()
         if violations:
             raise sqlite3.IntegrityError("Retention created foreign-key violations")
-        connection.execute("VACUUM")
+        if _should_vacuum(connection):
+            connection.execute("VACUUM")
     return deleted
+
+
+def _should_vacuum(connection: sqlite3.Connection, *, free_ratio: float = 0.25) -> bool:
+    """Rebuild the file only when a quarter of its pages are free.
+
+    VACUUM rewrites the entire database. Running it on every scheduled sync costs minutes on a
+    multi-gigabyte file while reclaiming almost nothing after a typical hour of retention.
+    """
+    pages = connection.execute("PRAGMA page_count").fetchone()[0]
+    free = connection.execute("PRAGMA freelist_count").fetchone()[0]
+    return bool(pages) and free / pages >= free_ratio
 
 
 def prune_raw_files(data_dir: Path, cutoff: datetime) -> int:

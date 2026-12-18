@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import os
 import re
 import sqlite3
@@ -247,14 +246,43 @@ def _adapter(settings: Settings, target: SyncTarget, now: datetime):
 
 @contextmanager
 def _exclusive_sync(data_dir: Path) -> Iterator[None]:
+    """Hold an OS-level, non-blocking exclusive lock for one whole synchronization run.
+
+    The lock is released by the OS if the process dies, so a crashed run never leaves a stale
+    lock file behind. POSIX uses ``flock``; Windows uses ``msvcrt.locking``.
+    """
     data_dir.mkdir(parents=True, exist_ok=True)
     lock_path = data_dir / ".sync.lock"
-    with lock_path.open("a", encoding="utf-8") as lock:
+    with lock_path.open("a+", encoding="utf-8") as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
+            _acquire(lock)
+        except OSError as exc:
             raise RuntimeError("Another SIGNAL//OPS synchronization is already running") from exc
-        yield
+        try:
+            yield
+        finally:
+            _release(lock)
+
+
+if os.name == "nt":  # pragma: no cover - exercised on Windows only
+    import msvcrt
+
+    def _acquire(lock) -> None:
+        lock.seek(0)
+        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+
+    def _release(lock) -> None:
+        lock.seek(0)
+        msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+
+else:
+    import fcntl
+
+    def _acquire(lock) -> None:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def _release(lock) -> None:
+        fcntl.flock(lock, fcntl.LOCK_UN)
 
 
 def synchronize(
@@ -275,12 +303,30 @@ def synchronize(
     current_time = now or datetime.now(UTC)
     if current_time.tzinfo is None:
         raise ValueError("Synchronization time must be timezone-aware")
+    # Collection, retention, normalisation and publishing all run under one lock: two runs that
+    # interleave retention with another run's normalisation would publish inconsistent state.
+    with _exclusive_sync(settings.data_dir):
+        return _synchronize_locked(
+            settings, catalog, targets, current_time, config=config, force=force, dry_run=dry_run
+        )
+
+
+def _synchronize_locked(
+    settings: Settings,
+    catalog: dict[str, DatasetDefinition],
+    targets: Sequence[SyncTarget],
+    current_time: datetime,
+    *,
+    config: Path,
+    force: bool,
+    dry_run: bool,
+) -> SyncSummary:
     database = settings.data_dir / "signalops.sqlite"
     raw_store = RawFileStore(settings.data_dir)
     items: list[SyncItemResult] = []
     touched: set[str] = set()
 
-    with _exclusive_sync(settings.data_dir), SQLiteRecordStore(database) as store:
+    with SQLiteRecordStore(database) as store:
         for target in targets:
             due, last_success = target_is_due(store.connection, target, current_time)
             if not force and not due:

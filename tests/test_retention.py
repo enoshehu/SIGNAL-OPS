@@ -120,5 +120,25 @@ class RetentionTests(unittest.TestCase):
             self.assertFalse(artifact.exists())
 
 
-if __name__ == "__main__":
-    unittest.main()
+class VacuumPolicyTests(unittest.TestCase):
+    def test_vacuum_only_when_a_quarter_of_pages_are_free(self) -> None:
+        from contextlib import closing
+        from tempfile import TemporaryDirectory
+
+        from signalops.retention import _should_vacuum
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "v.sqlite"
+            with closing(sqlite3.connect(path)) as connection:
+                connection.execute("CREATE TABLE t (payload TEXT)")
+                connection.executemany(
+                    "INSERT INTO t VALUES (?)", [("x" * 2000,) for _ in range(400)]
+                )
+                connection.commit()
+                self.assertFalse(_should_vacuum(connection))
+                connection.execute("DELETE FROM t WHERE rowid % 10 = 0")
+                connection.commit()
+                self.assertFalse(_should_vacuum(connection))
+                connection.execute("DELETE FROM t")
+                connection.commit()
+                self.assertTrue(_should_vacuum(connection))

@@ -154,3 +154,44 @@ class SyncTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SyncLockTests(unittest.TestCase):
+    def test_lock_covers_post_collection_steps(self) -> None:
+        """A second run must be refused while the first is still normalising or publishing."""
+        from signalops.sync import _exclusive_sync
+
+        source_definition = replace(
+            definition(), entities=({"key": "db:8000098", "city": "essen"},)
+        )
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = replace(load_settings(Path("config/base.toml")), data_dir=root / "data")
+            attempts: list[str] = []
+
+            def nested_run(*args, **kwargs):
+                with (
+                    self.assertRaisesRegex(RuntimeError, "already running"),
+                    _exclusive_sync(settings.data_dir),
+                ):
+                    pass
+                attempts.append("refused")
+                # Stop the run after quality, as the publication test above does.
+                return [QualityResult("valid_timestamp", "failure", 1, 1, {"severity": "high"})]
+
+            with (
+                patch("signalops.sync.load_settings", return_value=settings),
+                patch(
+                    "signalops.sync.load_catalog",
+                    return_value={"db_changes": source_definition},
+                ),
+                patch("signalops.sync.target_is_due", return_value=(False, datetime.now(UTC))),
+                patch("signalops.sync.assess", side_effect=nested_run),
+            ):
+                synchronize(
+                    root / "config" / "base.toml", datasets=("db_changes",), cities=("essen",)
+                )
+            self.assertTrue(attempts)
+            # Released afterwards.
+            with _exclusive_sync(settings.data_dir):
+                pass

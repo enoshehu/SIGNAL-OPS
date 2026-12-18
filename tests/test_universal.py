@@ -92,6 +92,36 @@ class UniversalModelTests(unittest.TestCase):
         self.assertEqual(catalog["db_changes"].stream, "changes")
         self.assertEqual(catalog["dwd_live_observations"].refresh_minutes, 60)
 
+    def test_renormalizing_unchanged_weather_reports_no_new_rows(self) -> None:
+        """Regression: upserts were counted as inserts, so a no-op rerun reported every row."""
+        with TemporaryDirectory() as directory:
+            database = Path(directory) / "signalops.sqlite"
+            with closing(sqlite3.connect(database)) as connection:
+                connection.executescript(
+                    """
+                    CREATE TABLE artifact_imports (
+                      id INTEGER PRIMARY KEY, source TEXT, scope_key TEXT, stream_key TEXT,
+                      artifact_sha256 TEXT, artifact_path TEXT, retrieved_at TEXT, loaded_at TEXT,
+                      record_count INTEGER, UNIQUE(source, scope_key, stream_key, artifact_sha256)
+                    );
+                    CREATE TABLE parsed_raw_records
+                    (import_id INTEGER, external_id TEXT, payload_json TEXT, provenance_json TEXT,
+                     PRIMARY KEY(import_id, external_id));
+                    INSERT INTO artifact_imports VALUES
+                    (1, 'dwd', '01303', 'observations', 'one', '', '', '', 1);
+                    INSERT INTO parsed_raw_records VALUES
+                    (1, '01303-2026091410',
+                     '{"station_id":"01303","observed_at_utc":"2026091410","temperature_c":18.2,"relative_humidity_pct":71.0}',
+                     '{}');
+                    """
+                )
+            definition = load_catalog(Path("config/datasets"))["dwd_weather"]
+            self.assertEqual(normalize(database, definition), 2)
+            self.assertEqual(normalize(database, definition), 0)
+            with closing(sqlite3.connect(database)) as connection:
+                count = connection.execute("SELECT COUNT(*) FROM observations").fetchone()[0]
+            self.assertEqual(count, 2)
+
     def test_normalizes_dwd_values_with_units_and_utc_time(self) -> None:
         with TemporaryDirectory() as directory:
             database = Path(directory) / "signalops.sqlite"

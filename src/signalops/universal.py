@@ -161,14 +161,12 @@ def _weather(
             raise ValueError(f"No weather metric mapping for dataset: {definition.key}") from exc
         for metric, unit, field in dataset_measurements:
             observation_id = f"{definition.key}:{entity_key}:{observed.isoformat()}:{metric}"
+            # Insert first and update only on conflict. A single UPSERT reports rowcount 1 for
+            # both paths, which made an unchanged rerun claim every row as new.
             cursor = connection.execute(
                 """
                 INSERT INTO observations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(observation_id) DO UPDATE SET
-                  import_id = excluded.import_id,
-                  value = excluded.value,
-                  unit = excluded.unit,
-                  source_payload_json = excluded.source_payload_json
+                ON CONFLICT(observation_id) DO NOTHING
                 """,
                 (
                     observation_id,
@@ -182,7 +180,19 @@ def _weather(
                     payload_json,
                 ),
             )
-            inserted += cursor.rowcount
+            if cursor.rowcount:
+                inserted += 1
+                continue
+            # Later imports supersede earlier ones (DWD revises recent values), and quality
+            # checks read rows by latest import, so the import reference always moves forward.
+            connection.execute(
+                """
+                UPDATE observations
+                SET import_id = ?, value = ?, unit = ?, source_payload_json = ?
+                WHERE observation_id = ?
+                """,
+                (import_id, payload[field], unit, payload_json, observation_id),
+            )
     return inserted
 
 

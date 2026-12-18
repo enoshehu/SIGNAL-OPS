@@ -19,6 +19,8 @@ COLUMNS = (
     "classified_change_events",
     "cancelled_events",
     "delayed_events",
+    "delayed_6_events",
+    "delayed_16_events",
     "positive_delay_minutes_total",
     "average_delay_minutes",
     "maximum_delay_minutes",
@@ -199,6 +201,18 @@ def hourly_summary(database: Path) -> list[dict[str, object]]:
                             AND s.current_at IS NOT NULL
                             AND julianday(s.current_at) > julianday(s.planned_at)
                       THEN 1 ELSE 0 END) AS delayed_events,
+             -- Deutsche Bahn counts a stop as on time below 6 minutes; 16 minutes is its
+             -- second published punctuality threshold. 1e-6 days absorbs julianday rounding.
+             SUM(CASE WHEN s.change_status != 'cancelled'
+                            AND s.current_at IS NOT NULL
+                            AND julianday(s.current_at) - julianday(s.planned_at)
+                                >= 6.0 / 1440 - 1e-6
+                      THEN 1 ELSE 0 END) AS delayed_6_events,
+             SUM(CASE WHEN s.change_status != 'cancelled'
+                            AND s.current_at IS NOT NULL
+                            AND julianday(s.current_at) - julianday(s.planned_at)
+                                >= 16.0 / 1440 - 1e-6
+                      THEN 1 ELSE 0 END) AS delayed_16_events,
              SUM(CASE WHEN s.change_status != 'cancelled'
                             AND julianday(s.current_at) > julianday(s.planned_at)
                       THEN (julianday(s.current_at) - julianday(s.planned_at)) * 1440
@@ -224,7 +238,8 @@ def hourly_summary(database: Path) -> list[dict[str, object]]:
     SELECT h.city, h.hour_utc, r.rail_station, w.weather_station,
            r.planned_arrivals, r.planned_departures, r.planned_events,
            r.matched_change_events, r.classified_change_events,
-           r.cancelled_events, r.delayed_events, r.positive_delay_minutes_total,
+           r.cancelled_events, r.delayed_events, r.delayed_6_events, r.delayed_16_events,
+           r.positive_delay_minutes_total,
            r.average_delay_minutes, r.maximum_delay_minutes,
            w.air_temperature_c, w.relative_humidity_pct, w.precipitation_mm,
            w.wind_speed_m_s, w.wind_gust_m_s, w.wind_direction_deg,

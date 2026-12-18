@@ -257,6 +257,48 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(rows[0]["average_delay_minutes"], 10.0)
         self.assertEqual(rows[1]["cancelled_events"], 1)
 
+    def test_punctuality_thresholds_follow_deutsche_bahn_definition(self) -> None:
+        """5 min late is on time; exactly 6 and exactly 16 count at their thresholds."""
+        delays = {"s5": 5, "s6": 6, "s15": 15, "s16": 16}
+        with TemporaryDirectory() as directory:
+            database = Path(directory) / "signalops.sqlite"
+            with closing(sqlite3.connect(database)) as connection, connection:
+                create_schema(connection)
+                connection.executemany(
+                    "INSERT INTO artifact_imports VALUES (?, ?)",
+                    [(1, "2026-09-14T16:00:00+00:00"), (2, "2026-09-14T18:00:00+00:00")],
+                )
+                connection.execute(
+                    "INSERT INTO entities VALUES (?, ?, ?, NULL, NULL, ?)",
+                    ("db:8000098", "rail_station", "Essen Hbf", json.dumps({"city": "essen"})),
+                )
+                rows = []
+                for stop, minutes in delays.items():
+                    rows.append(
+                        (f"p-{stop}", 1, stop, "2026-09-14T17:00:00+00:00", None, "planned")
+                    )
+                    rows.append(
+                        (
+                            f"c-{stop}",
+                            2,
+                            stop,
+                            None,
+                            f"2026-09-14T17:{minutes:02d}:00+00:00",
+                            "changed",
+                        )
+                    )
+                connection.executemany(
+                    "INSERT INTO service_events VALUES (?, 'db_timetables', 'db:8000098', ?, ?, "
+                    "'departure', ?, ?, ?, '{}')",
+                    rows,
+                )
+
+            (row,) = hourly_summary(database)
+
+        self.assertEqual(row["delayed_events"], 4)
+        self.assertEqual(row["delayed_6_events"], 3)
+        self.assertEqual(row["delayed_16_events"], 1)
+
     def test_source_retrieval_time_wins_over_replay_order(self) -> None:
         with TemporaryDirectory() as directory:
             database = Path(directory) / "signalops.sqlite"

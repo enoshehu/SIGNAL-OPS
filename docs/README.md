@@ -8,7 +8,7 @@
 - [Architecture and lineage](LINEAGE.md)
 - [Operational runbooks](RUNBOOKS.md)
 - [Accessibility verification](ACCESSIBILITY.md)
-- [Security, licence, and release review](SECURITY_AND_RELEASE_REVIEW.md)
+- [Threat model and security policy](../SECURITY.md)
 - [Five-minute demo](DEMO_SCRIPT.md)
 
 ## Data and evidence
@@ -23,6 +23,8 @@
 
 ## Project record
 
-- [Architecture decisions and build history](BUILD_LOG.md)
+- [Architecture decision records](DECISIONS.md)
+- [Changelog](../CHANGELOG.md)
+- [Contributing and release checklist](../CONTRIBUTING.md)
 
 The root [README](../README.md) is the public entry point.

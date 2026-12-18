@@ -23,3 +23,15 @@ docker build -t signalops:dev . && docker run --rm signalops:dev status
 
 Tests are offline: HTTP is injected, SQLite runs in temporary directories, and raw evidence
 snapshots under `evidence/` make the analytical outputs reproducible without credentials.
+
+## Release checklist
+
+1. Date the changelog entry for the new version and bump `__version__`.
+2. Run `python scripts/rebuild_evidence.py` and `python scripts/release_check.py --database build/evidence-rebuild/signalops.sqlite`.
+3. Check that published numbers still honour these claims:
+   - dashboard counts come from generated canonical rows, never hand-edited values;
+   - missing sources stay null and visible;
+   - delay metrics use matched plan/change events only;
+   - weather comparisons show paired-hour and matched-event denominators;
+   - results are described as associations, not causes.
+4. Tag `vX.Y.Z` and push the tag.

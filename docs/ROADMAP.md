@@ -2,7 +2,7 @@
 
 This roadmap lists what is done, what is next, and what is deliberately out of scope.
 
-## Current state — 0.5.0
+## Current state — 0.6.0
 
 ```mermaid
 flowchart LR
@@ -18,11 +18,11 @@ flowchart LR
 |---|---|
 | DWD and DB ingestion | DWD backfilled for 180 days; DB collection accumulates forward |
 | Replay and canonical storage | Complete |
-| Data-quality rules and schema checks | Complete for version 0.5 scope |
+| Data-quality rules and schema checks | Complete for version 0.6 scope |
 | DB plan/change matching | Complete for the saved railway slice |
 | Static dashboard and CI | Complete |
-| Weather × railway comparison | Waiting for the first genuinely overlapping source hour |
-| External collaboration tools | Templates only |
+| Weather × railway comparison | Published for 62 days (no detectable rain or gust effect); storms untested |
+| Container image and release pipeline | Complete (GHCR, provenance attestation) |
 
 ## Version 1.0 — finish the case study
 

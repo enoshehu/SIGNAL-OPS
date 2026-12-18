@@ -5,18 +5,13 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Iterable
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Self
 
-from signalops.domain import RawArtifact, RawRecord
+from signalops.domain import RawArtifact, RawRecord, StorageResult
 
-
-@dataclass(frozen=True, slots=True)
-class StorageResult:
-    records_seen: int
-    records_inserted: int
+__all__ = ["SQLiteRecordStore", "StorageResult"]
 
 
 class SQLiteRecordStore:

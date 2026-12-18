@@ -46,3 +46,25 @@ class PipelineTests(unittest.TestCase):
     def test_raw_records_require_timezone_aware_retrieval_time(self) -> None:
         with self.assertRaisesRegex(ValueError, "timezone-aware"):
             RawRecord("dwd", "x", datetime.fromisoformat("2026-09-14"), {}, {})
+
+
+class PipelineStorageTests(unittest.TestCase):
+    def test_pipeline_parses_the_verified_copy_and_stores_records(self) -> None:
+        from signalops.domain import StorageResult
+
+        class RecordingStore:
+            def __init__(self) -> None:
+                self.calls: list[tuple[str, int]] = []
+
+            def store(self, artifact, artifact_path, records):
+                records = list(records)
+                self.calls.append((artifact.external_id, len(records)))
+                return StorageResult(records_seen=len(records), records_inserted=len(records))
+
+        raw = InMemoryRawArtifactStore()
+        records = RecordingStore()
+        result = IngestionPipeline(raw, records).run(FakeSource())
+
+        self.assertEqual(records.calls, [("sample-download", 1)])
+        self.assertEqual(result.records_parsed, 1)
+        self.assertEqual(result.records_inserted, 1)

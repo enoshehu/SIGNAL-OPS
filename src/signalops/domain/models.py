@@ -44,7 +44,17 @@ class RawRecord:
 
 
 @dataclass(frozen=True, slots=True)
+class StorageResult:
+    records_seen: int
+    records_inserted: int
+
+
+@dataclass(frozen=True, slots=True)
 class IngestionResult:
+    """Outcome of one download -> preserve -> verify -> parse -> store cycle."""
+
     source: str
     artifact_path: Path
     records_parsed: int
+    records_inserted: int | None = None
+    checksum: str | None = None

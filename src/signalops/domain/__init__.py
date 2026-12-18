@@ -1,3 +1,3 @@
-from signalops.domain.models import IngestionResult, RawArtifact, RawRecord
+from signalops.domain.models import IngestionResult, RawArtifact, RawRecord, StorageResult
 
-__all__ = ["IngestionResult", "RawArtifact", "RawRecord"]
+__all__ = ["IngestionResult", "RawArtifact", "RawRecord", "StorageResult"]

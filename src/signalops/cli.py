@@ -5,17 +5,11 @@ from __future__ import annotations
 import argparse
 import os
 import sqlite3
-from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from signalops.adapters import (
-    DeutscheBahnTimetablesAdapter,
-    DWDOpenDataAdapter,
-    DWDPOIAdapter,
-    RawFileStore,
-)
+from signalops.adapters import RawFileStore
 from signalops.analysis import export_hourly_csv
 from signalops.catalog import load_catalog
 from signalops.config import ConfigurationError, load_settings
@@ -24,6 +18,7 @@ from signalops.history import backfill_weather
 from signalops.operations import run_operational_cycle
 from signalops.pipeline import IngestionPipeline
 from signalops.quality import assess
+from signalops.registry import AdapterRequest, build_adapter, request_for_artifact
 from signalops.storage import SQLiteRecordStore
 from signalops.sync import synchronize
 from signalops.universal import normalize
@@ -120,9 +115,15 @@ def main(argv: list[str] | None = None) -> int:
         except ConfigurationError as exc:
             print(f"Configuration error: {exc}")
             return 2
-        dwd_archive = DWDOpenDataAdapter(settings.dwd)
-        dwd_live = DWDPOIAdapter(settings.dwd)
-        db = DeutscheBahnTimetablesAdapter(settings.db)
+        city = settings.city()
+        dwd_archive = build_adapter(settings, AdapterRequest("dwd", city.dwd_station_id))
+        dwd_live = build_adapter(
+            settings,
+            AdapterRequest(
+                "dwd", city.dwd_station_id, options={"delivery": "poi", "poi_id": city.dwd_poi_id}
+            ),
+        )
+        db = build_adapter(settings, AdapterRequest("db", city.db_eva_number))
         print(f"{settings.name} [{settings.environment}]")
         print(f"data directory: {settings.data_dir}")
         print("cities: " + ", ".join(city.name for city in settings.cities))
@@ -159,23 +160,28 @@ def main(argv: list[str] | None = None) -> int:
         except ConfigurationError as exc:
             print(f"Configuration error: {exc}")
             return 2
-        dwd_settings = replace(settings.dwd, station_id=city.dwd_station_id, poi_id=city.dwd_poi_id)
-        db_settings = replace(settings.db, eva_number=city.db_eva_number)
-        source_settings = dwd_settings if args.source == "dwd" else db_settings
-        if not source_settings.enabled:
+        source_enabled = settings.dwd.enabled if args.source == "dwd" else settings.db.enabled
+        if not source_enabled:
             print(f"Source is disabled in configuration: {args.source}")
             return 2
-        adapter = (
-            (
-                DWDPOIAdapter(dwd_settings)
-                if args.dwd_feed == "poi"
-                else DWDOpenDataAdapter(dwd_settings, product=args.dwd_product)
+        if args.source == "dwd":
+            request = AdapterRequest(
+                source="dwd",
+                scope_key=city.dwd_station_id,
+                options={
+                    "delivery": "poi" if args.dwd_feed == "poi" else "cdc",
+                    "poi_id": city.dwd_poi_id,
+                    "product": args.dwd_product,
+                },
             )
-            if args.source == "dwd"
-            else DeutscheBahnTimetablesAdapter(
-                db_settings, requested_at=requested_at, feed=args.db_feed
+        else:
+            request = AdapterRequest(
+                source="db",
+                scope_key=city.db_eva_number,
+                stream=args.db_feed,
+                requested_at=requested_at,
             )
-        )
+        adapter = build_adapter(settings, request)
         print(f"city: {city.name}")
         print(f"source: {adapter.name}")
         print(f"request: {adapter.url}")
@@ -194,25 +200,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             settings = load_settings(args.config)
             artifact = RawFileStore(settings.data_dir).load(args.path)
-            if artifact.source == "dwd":
-                station_id = str(artifact.provenance.get("station_id", settings.dwd.station_id))
-                if artifact.provenance.get("delivery") == "poi":
-                    poi_id = str(artifact.provenance.get("poi_id", settings.dwd.poi_id))
-                    adapter = DWDPOIAdapter(
-                        replace(settings.dwd, station_id=station_id, poi_id=poi_id)
-                    )
-                else:
-                    product = str(artifact.provenance.get("product", "air_temperature"))
-                    adapter = DWDOpenDataAdapter(
-                        replace(settings.dwd, station_id=station_id), product=product
-                    )
-            elif artifact.source == "db":
-                station_eva = str(artifact.provenance.get("station_eva", settings.db.eva_number))
-                adapter = DeutscheBahnTimetablesAdapter(
-                    replace(settings.db, eva_number=station_eva)
-                )
-            else:
-                raise ValueError(f"Unsupported source in metadata: {artifact.source}")
+            adapter = build_adapter(settings, request_for_artifact(artifact))
             database_path = settings.data_dir / "signalops.sqlite"
             with SQLiteRecordStore(database_path) as store:
                 stored = store.store(artifact, args.path, adapter.parse(artifact))

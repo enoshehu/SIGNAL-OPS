@@ -5,13 +5,13 @@ from __future__ import annotations
 import argparse
 import sqlite3
 from contextlib import closing
-from dataclasses import replace
 from pathlib import Path
 
-from signalops.adapters import DeutscheBahnTimetablesAdapter, DWDOpenDataAdapter, RawFileStore
+from signalops.adapters import RawFileStore
 from signalops.analysis import export_hourly_csv
 from signalops.catalog import load_catalog
 from signalops.config import load_settings
+from signalops.registry import build_adapter, request_for_artifact
 from signalops.storage import SQLiteRecordStore
 from signalops.universal import normalize
 
@@ -25,15 +25,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def adapter_for(artifact, settings):
-    if artifact.source == "dwd":
-        station = str(artifact.provenance["station_id"])
-        product = str(artifact.provenance.get("product", "air_temperature"))
-        return DWDOpenDataAdapter(replace(settings.dwd, station_id=station), product=product)
-    if artifact.source == "db":
-        station = str(artifact.provenance["station_eva"])
-        feed = str(artifact.provenance.get("feed", "plan"))
-        return DeutscheBahnTimetablesAdapter(replace(settings.db, eva_number=station), feed=feed)
-    raise ValueError(f"Unsupported evidence source: {artifact.source}")
+    return build_adapter(settings, request_for_artifact(artifact))
 
 
 def rebuild(evidence: Path, output: Path, config: Path) -> tuple[int, int, int]:

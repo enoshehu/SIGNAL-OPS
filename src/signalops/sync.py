@@ -8,25 +8,21 @@ import sqlite3
 import sys
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
-from signalops.adapters import (
-    DeutscheBahnTimetablesAdapter,
-    DWDOpenDataAdapter,
-    DWDPOIAdapter,
-    RawFileStore,
-)
+from signalops.adapters import RawFileStore
 from signalops.analysis import export_hourly_csv, hourly_summary
 from signalops.catalog import DatasetDefinition, load_catalog
 from signalops.coerce import as_int
 from signalops.config import Settings, load_settings
 from signalops.operations import run_operational_cycle
+from signalops.pipeline import IngestionPipeline
 from signalops.profile import write_profile
 from signalops.publish import database_publish_context, write_dashboard_json
 from signalops.quality import assess
+from signalops.registry import build_adapter, request_for_target
 from signalops.retention import RetentionResult, apply_retention
 from signalops.storage import SQLiteRecordStore
 from signalops.universal import normalize
@@ -216,36 +212,6 @@ def configured_targets(
     return tuple(targets)
 
 
-def _adapter(settings: Settings, target: SyncTarget, now: datetime):
-    city = settings.city(target.city_key)
-    if target.dataset.adapter == "dwd":
-        delivery = str(target.dataset.source.get("delivery", "cdc"))
-        if delivery == "poi":
-            entity = next(
-                item for item in target.dataset.entities if item.get("city") == target.city_key
-            )
-            return DWDPOIAdapter(
-                replace(
-                    settings.dwd,
-                    station_id=target.scope_key,
-                    poi_id=str(entity.get("poi_id", city.dwd_poi_id)),
-                )
-            )
-        archive_path = str(target.dataset.source.get("archive_path", settings.dwd.archive_path))
-        product = str(target.dataset.source.get("product", "air_temperature"))
-        return DWDOpenDataAdapter(
-            replace(settings.dwd, station_id=target.scope_key, archive_path=archive_path),
-            product=product,
-        )
-    if target.dataset.adapter == "db":
-        return DeutscheBahnTimetablesAdapter(
-            replace(settings.db, eva_number=city.db_eva_number),
-            requested_at=now.astimezone(ZoneInfo("Europe/Berlin")),
-            feed=target.dataset.stream,
-        )
-    raise ValueError(f"No adapter registered for {target.dataset.adapter}")
-
-
 @contextmanager
 def _exclusive_sync(data_dir: Path) -> Iterator[None]:
     """Hold an OS-level, non-blocking exclusive lock for one whole synchronization run.
@@ -329,6 +295,7 @@ def _synchronize_locked(
     touched: set[str] = set()
 
     with SQLiteRecordStore(database) as store:
+        pipeline = IngestionPipeline(raw_store, store)
         for target in targets:
             due, last_success = target_is_due(store.connection, target, current_time)
             if not force and not due and last_success is not None:
@@ -337,31 +304,27 @@ def _synchronize_locked(
                     SyncItemResult(target.label, "skipped", f"next due {next_due.isoformat()}")
                 )
                 continue
-            adapter = _adapter(settings, target, current_time)
+            adapter = build_adapter(settings, request_for_target(settings, target, current_time))
             if dry_run:
                 items.append(SyncItemResult(target.label, "due", adapter.url))
                 continue
             try:
-                artifact = adapter.download()
-                artifact_path = raw_store.save(artifact)
-                verified = raw_store.load(artifact_path)
-                stored = store.store(verified, artifact_path, adapter.parse(verified))
-                checksum = str(verified.provenance["sha256"])
+                result = pipeline.run(adapter)
                 _record_run(
                     store.connection,
                     target,
                     current_time,
                     "success",
-                    checksum=checksum,
-                    records_seen=stored.records_seen,
-                    records_inserted=stored.records_inserted,
+                    checksum=result.checksum,
+                    records_seen=result.records_parsed,
+                    records_inserted=result.records_inserted or 0,
                 )
                 touched.add(target.dataset.key)
                 items.append(
                     SyncItemResult(
                         target.label,
                         "downloaded",
-                        f"{stored.records_seen} records; {stored.records_inserted} new",
+                        f"{result.records_parsed} records; {result.records_inserted} new",
                     )
                 )
             except (OSError, RuntimeError, ValueError, sqlite3.Error) as exc:

@@ -14,3 +14,9 @@ class InMemoryRawArtifactStore:
     def save(self, artifact: RawArtifact) -> Path:
         self.artifacts.append(artifact)
         return Path(artifact.filename)
+
+    def load(self, path: Path) -> RawArtifact:
+        for artifact in reversed(self.artifacts):
+            if Path(artifact.filename) == path:
+                return artifact
+        raise FileNotFoundError(path)

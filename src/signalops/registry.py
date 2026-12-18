@@ -100,7 +100,9 @@ def _dwd(settings: Settings, request: AdapterRequest) -> SourceAdapter:
 
 
 def _db(settings: Settings, request: AdapterRequest) -> SourceAdapter:
-    feed = request.stream if request.stream in {"plan", "changes"} else "plan"
+    if request.stream not in {"default", "plan", "changes"}:
+        raise ValueError(f"Unknown Deutsche Bahn stream: {request.stream!r}")
+    feed = "plan" if request.stream == "default" else request.stream
     requested_at = request.requested_at
     return DeutscheBahnTimetablesAdapter(
         replace(settings.db, eva_number=request.scope_key),

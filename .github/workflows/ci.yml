@@ -111,5 +111,8 @@ jobs:
           docker run --rm signalops:ci status --config /app/config/base.toml
           docker run --rm --read-only --tmpfs /tmp -v smoke:/data signalops:ci \
             sync --config /app/config/base.toml --env-file /dev/null --dry-run
+          # A real sync publishes to /app/site/data; it must stay writable under --read-only.
+          docker run --rm --read-only --tmpfs /tmp --entrypoint sh signalops:ci \
+            -c 'touch /app/site/data/.write-test'
       - name: Validate Compose file
         run: docker compose config --quiet

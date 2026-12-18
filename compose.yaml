@@ -22,16 +22,26 @@ services:
     command:
       - |
         while true; do
-          signalops sync --config /app/config/base.toml --env-file /dev/null || true
+          # Keep looping after a failed run, but make the failure visible in `docker compose logs`.
+          signalops sync --config /app/config/base.toml --env-file /dev/null \
+            || echo "signalops sync failed with exit code $$?" >&2
           sleep 3600
         done
     volumes:
       - data:/data
-      - site:/app/site
+      - site-data:/app/site/data
+    healthcheck:
+      # Liveness of the loop: the database is written on every run, successful or not.
+      test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(time.time() - os.path.getmtime('/data/signalops.sqlite') > 7200)"]
+      interval: 10m
+      timeout: 10s
+      start_period: 15m
+      retries: 2
     restart: unless-stopped
 
   dashboard:
     image: ghcr.io/enoshehu/signal-ops:local
+    pull_policy: never # built by the collector service; never fetched from a registry
     <<: *hardening
     depends_on: [collector]
     entrypoint: ["python", "-m", "http.server", "8000", "--directory", "/app/site"]
@@ -39,7 +49,9 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
-      - site:/app/site:ro
+      # Only generated data is shared; HTML and scripts come from the image, so a rebuild
+      # updates them instead of serving files frozen in a volume.
+      - site-data:/app/site/data:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/')"]
       interval: 30s
@@ -49,4 +61,4 @@ services:
 
 volumes:
   data:
-  site:
+  site-data:

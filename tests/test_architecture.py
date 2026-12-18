@@ -9,7 +9,8 @@ import unittest
 from pathlib import Path
 
 CONCRETE = {"DWDOpenDataAdapter", "DWDPOIAdapter", "DeutscheBahnTimetablesAdapter"}
-ALLOWED = {Path("src/signalops/registry.py"), Path("scripts/failure_drill.py")}
+ROOT = Path(__file__).resolve().parents[1]
+ALLOWED = {ROOT / "src/signalops/registry.py", ROOT / "scripts/failure_drill.py"}
 
 
 def _imported_names(path: Path) -> set[str]:
@@ -28,8 +29,10 @@ def _imported_names(path: Path) -> set[str]:
 class ArchitectureTests(unittest.TestCase):
     def test_only_registry_constructs_concrete_adapters(self) -> None:
         offenders = []
-        for path in [*Path("src/signalops").rglob("*.py"), *Path("scripts").glob("*.py")]:
-            if path in ALLOWED or Path("src/signalops/adapters") in path.parents:
+        sources = [*(ROOT / "src/signalops").rglob("*.py"), *(ROOT / "scripts").glob("*.py")]
+        self.assertGreater(len(sources), 20, "architecture rule found no sources to check")
+        for path in sources:
+            if path in ALLOWED or ROOT / "src/signalops/adapters" in path.parents:
                 continue
             leaked = _imported_names(path) & CONCRETE
             if leaked:
@@ -38,7 +41,7 @@ class ArchitectureTests(unittest.TestCase):
 
     def test_domain_has_no_infrastructure_dependencies(self) -> None:
         forbidden = ("sqlite3", "urllib", "signalops.adapters", "signalops.storage")
-        for path in Path("src/signalops/domain").rglob("*.py"):
+        for path in (ROOT / "src/signalops/domain").rglob("*.py"):
             source = path.read_text(encoding="utf-8")
             for module in forbidden:
                 self.assertNotIn(f"import {module}", source, path)
@@ -53,7 +56,7 @@ class RegistryTests(unittest.TestCase):
         from signalops.domain import RawArtifact
         from signalops.registry import build_adapter, request_for_artifact
 
-        settings = load_settings(Path("config/base.toml"))
+        settings = load_settings(ROOT / "config/base.toml")
         cases = {
             ("dwd", "poi"): "DWDPOIAdapter",
             ("dwd", "cdc"): "DWDOpenDataAdapter",
@@ -76,7 +79,7 @@ class RegistryTests(unittest.TestCase):
         from signalops.registry import AdapterRequest, build_adapter
 
         with self.assertRaisesRegex(ValueError, "No adapter registered"):
-            build_adapter(load_settings(Path("config/base.toml")), AdapterRequest("nope", "1"))
+            build_adapter(load_settings(ROOT / "config/base.toml"), AdapterRequest("nope", "1"))
 
     def test_registering_a_new_source_needs_no_core_change(self) -> None:
         from signalops.config import load_settings
@@ -84,7 +87,19 @@ class RegistryTests(unittest.TestCase):
 
         sentinel = object()
         register_adapter("fixture", lambda settings, request: sentinel)
+        from signalops import registry
+
+        self.addCleanup(registry._FACTORIES.pop, "fixture", None)
         adapter = build_adapter(
-            load_settings(Path("config/base.toml")), AdapterRequest("fixture", "1")
+            load_settings(ROOT / "config/base.toml"), AdapterRequest("fixture", "1")
         )
         self.assertIs(adapter, sentinel)
+
+    def test_unknown_db_stream_is_rejected(self) -> None:
+        from signalops.config import load_settings
+        from signalops.registry import AdapterRequest, build_adapter
+
+        with self.assertRaisesRegex(ValueError, "Unknown Deutsche Bahn stream"):
+            build_adapter(
+                load_settings(ROOT / "config/base.toml"), AdapterRequest("db", "8000098", "chnages")
+            )

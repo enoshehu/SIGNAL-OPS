@@ -38,14 +38,13 @@ RUN python -m pip install --no-cache-dir /wheels/*.whl && rm -rf /wheels
 WORKDIR /app
 COPY --chown=signalops:signalops config ./config
 COPY --chown=signalops:signalops site ./site
-RUN mkdir -p /data && chown signalops:signalops /data
+RUN mkdir -p /data /app/site/data && chown signalops:signalops /data /app/site/data
 
 USER signalops
-VOLUME ["/data"]
-
-# `status` reads configuration only and makes no network calls.
-HEALTHCHECK --interval=5m --timeout=10s --start-period=10s --retries=3 \
-  CMD ["signalops", "status", "--config", "/app/config/base.toml"]
+# Generated dashboard data is a volume too, so `sync` can publish under a read-only root.
+VOLUME ["/data", "/app/site/data"]
+# No image-level HEALTHCHECK: the default command is a one-shot run. The long-running Compose
+# collector defines a freshness check instead.
 
 ENTRYPOINT ["signalops"]
 CMD ["sync", "--config", "/app/config/base.toml", "--env-file", "/dev/null"]

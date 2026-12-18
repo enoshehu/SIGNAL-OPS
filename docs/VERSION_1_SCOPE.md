@@ -1,8 +1,7 @@
 # Version 1 scope
 
 Version 1 is a reproducible Weather × Railway case study for Duisburg, Essen, Düsseldorf, and
-Köln. It is one implementation stage of the unchanged `PROJECT_VISION.md`, not a replacement for
-the longer-term plan.
+Köln.
 
 ## Required
 

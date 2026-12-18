@@ -1,7 +1,6 @@
 # Roadmap
 
-`PROJECT_VISION.md` is the unchanged long-term brief. This roadmap turns that vision into smaller
-releases; it does not remove any requirement from it.
+This roadmap lists what is done, what is next, and what is deliberately out of scope.
 
 ## Current state — 0.5.0
 
@@ -113,4 +112,6 @@ belongs in later releases.
 | 8 | Release reconciliation | Exact dashboard-to-database checks in CI and live publishing |
 | 9 | 180-day history | DWD history loaded; 180-day analytics and 30-day raw retention automated |
 
-Detailed sprint records remain under `docs/sprints/` as implementation history.
+The numbered stages above were written as planning notes during the initial build (14–15 September
+2026), not as separate time-boxed sprints. Work from December 2026 onward is tracked in GitHub
+Issues, pull requests, and tagged releases.

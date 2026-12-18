@@ -1,6 +1,6 @@
 # Reproducible Rhine–Ruhr evidence
 
-This directory contains the credential-free public-source snapshots used for the Sprint 6
+This directory contains the credential-free public-source snapshots used for the Rhine–Ruhr
 measurements. Each raw response has a JSON sidecar containing its source URL, retrieval time,
 byte count, and SHA-256 checksum. No API credential or request header is stored.
 

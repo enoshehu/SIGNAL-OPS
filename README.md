@@ -43,7 +43,7 @@ claim that weather caused a specific disruption.
 | Planned railway events | 353 |
 | Plans matched with updates | 331 |
 | Cities | 4 |
-| Automated tests | 86 |
+| Automated tests | 87 |
 
 The saved weather window ends on 13 September 2026 and the railway window begins on 14 September
 2026. There are no paired city-hours yet, so the project does not calculate a weather–railway
@@ -149,14 +149,13 @@ signalops operate
 | `evidence/` | public source snapshots used for reproducible results |
 | `site/` | static GitHub Pages dashboard |
 | `docs/` | methods, source contracts, decisions, and roadmap |
-| `integrations/` | optional Jira, Confluence, Miro, and Power BI handoff files |
 
 ## Project status
 
-Version `0.5.0` is a working pre-release. The immediate release gate is an overlapping DWD/DB
-window, followed by the final accessibility, security, and claim-to-evidence review. The complete
-long-term requirements remain in [PROJECT_VISION.md](docs/PROJECT_VISION.md), which is preserved as
-the original project brief.
+Version `0.5.0` is a working pre-release. Scheduled collection ran from 14 September to
+14 November 2026, when GitHub disabled the schedule after 60 days without repository activity.
+That rolling database contains 1,784 paired city-hours; the committed evidence snapshot above
+does not. The paired analysis is being published from that archive.
 
 Data sources and licences: [SOURCES.md](docs/SOURCES.md).
 Canonical fields: [DATA_DICTIONARY.md](docs/DATA_DICTIONARY.md).

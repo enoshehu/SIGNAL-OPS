@@ -1,7 +1,7 @@
 # Rhine–Ruhr regional data profile
 
 Date checked: 2026-09-14  
-Database: local isolated Sprint 6 database under `data/rhine_ruhr/`
+Database: local isolated Rhine–Ruhr database under `data/rhine_ruhr/`
 
 ## Intended use and grain
 

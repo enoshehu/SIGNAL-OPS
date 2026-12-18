@@ -24,7 +24,7 @@ Official POI directory: https://opendata.dwd.de/weather/weather_reports/poi/
 ### CDC archives
 
 - Dataset: hourly station observations of 2 m air temperature and relative humidity.
-- Historical Sprint 2 slice: Berlin-Tempelhof, station `00433`, recent rolling archive.
+- Historical first-ingestion slice: Berlin-Tempelhof, station `00433`, recent rolling archive.
 - Active Rhine–Ruhr profiles: Düsseldorf `01078`, Duisburg-Baerl `13670`, Essen-Bredeney
   `01303`, and Köln/Bonn `02667`.
 - Format: ZIP containing a semicolon-delimited measurement table and metadata.
@@ -63,14 +63,14 @@ SIGNAL//OPS.
 ## Deutsche Bahn Timetables
 
 - Dataset: planned and changed arrival/departure information for railway stations.
-- Historical Sprint 2 slice: Berlin Hauptbahnhof, EVA `8011160`, one requested hour.
+- Historical first-ingestion slice: Berlin Hauptbahnhof, EVA `8011160`, one requested hour.
 - Active station profiles verified through DB `GET /station/{pattern}`: Düsseldorf Hbf
   `8000085`, Duisburg Hbf `8000086`, Essen Hbf `8000098`, and Köln Hbf `8000207`.
 - Format: XML.
 - Access: a free DB API Marketplace subscription is available, but registration, an application,
   and credentials are required.
 - Runtime headers: `DB-Client-Id` and `DB-Api-Key`; values remain outside Git.
-- Published plan limit checked for Sprint 2: 60 calls per minute. SIGNAL//OPS isolates calls by
+- Published plan limit checked during first ingestion: 60 calls per minute. SIGNAL//OPS isolates calls by
   station and feed and schedules only streams whose refresh interval is due.
 - License listed by DB: CC BY 4.0.
 - Live access status: the configured application is subscribed; authenticated `plan` and `fchg`

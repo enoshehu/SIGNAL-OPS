@@ -88,5 +88,4 @@ Deferred until later releases:
 - multi-user incident management
 - automatic two-way synchronization with external tools
 
-These items remain part of the unchanged long-term [project vision](PROJECT_VISION.md) and are
-scheduled in the [roadmap](ROADMAP.md).
+These items are listed as out of scope or future work in the [roadmap](ROADMAP.md).

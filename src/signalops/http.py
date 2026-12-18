@@ -15,6 +15,7 @@ they do not hit a recovering API in lockstep.
 
 from __future__ import annotations
 
+import http.client
 import random
 import time
 from collections.abc import Callable, Mapping
@@ -127,10 +128,13 @@ class HttpClient:
                 )
                 delay = self.retry.backoff(attempt, self.rng) if hinted is None else hinted
                 self.sleeper(min(delay, self.retry.max_delay))
-            except URLError as exc:
+            except (URLError, TimeoutError, ConnectionError, http.client.HTTPException) as exc:
+                # urlopen wraps only connect-phase errors in URLError; a read timeout, a dropped
+                # connection or a truncated body surfaces as the raw exception.
                 if attempt == last_attempt:
+                    reason = exc.reason if isinstance(exc, URLError) else repr(exc)
                     raise DownloadError(
-                        f"Could not download {url} after {attempt + 1} attempt(s): {exc.reason}"
+                        f"Could not download {url} after {attempt + 1} attempt(s): {reason}"
                     ) from exc
                 self.sleeper(self.retry.backoff(attempt, self.rng))
         raise AssertionError("unreachable")

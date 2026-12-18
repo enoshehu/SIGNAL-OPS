@@ -1,3 +1,4 @@
+import http.client
 import unittest
 from email.message import Message
 from typing import Self
@@ -85,6 +86,39 @@ class RetryPolicyTests(unittest.TestCase):
         )
         self.assertEqual(client.get("https://x.invalid", headers={}, timeout=5).content, b"ok")
         self.assertEqual(waits, [1.0, 2.0])  # exponential ceiling with rng pinned to 1
+
+    def test_read_phase_failures_are_retried(self) -> None:
+        from signalops.http import RetryPolicy
+
+        outcomes: list[Exception | FakeResponse] = [
+            TimeoutError("read timed out"),
+            http.client.RemoteDisconnected("closed"),
+            http.client.IncompleteRead(b"par"),
+            FakeResponse(b"ok"),
+        ]
+
+        def opener(request: object, timeout: int) -> FakeResponse:
+            outcome = outcomes.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        client = HttpClient(
+            opener=opener, sleeper=lambda _: None, retry=RetryPolicy(max_attempts=4)
+        )
+        self.assertEqual(client.get("https://x.invalid", headers={}, timeout=5).content, b"ok")
+
+    def test_persistent_read_failure_becomes_download_error(self) -> None:
+        from signalops.http import DownloadError, RetryPolicy
+
+        def opener(request: object, timeout: int) -> FakeResponse:
+            raise http.client.IncompleteRead(b"x")
+
+        client = HttpClient(
+            opener=opener, sleeper=lambda _: None, retry=RetryPolicy(max_attempts=2)
+        )
+        with self.assertRaisesRegex(DownloadError, "after 2 attempt"):
+            client.get("https://x.invalid", headers={}, timeout=5)
 
     def test_retry_after_seconds_overrides_backoff_but_is_capped(self) -> None:
         from signalops.http import RetryPolicy

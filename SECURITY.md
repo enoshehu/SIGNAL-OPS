@@ -18,7 +18,7 @@ publishes both.
 | T2 | Denial of service: decompression bomb | DWD ZIP archives | Member count, path, per-member ratio and total size checked before inflating | same |
 | T3 | Denial of service: oversized response | Any HTTP source | Reads are capped at `max_bytes + 1` and rejected beyond the limit | `src/signalops/http.py` |
 | T4 | Tampering: silent corruption of stored evidence | Raw file store | SHA-256 recorded at download and verified on every replay | `src/signalops/adapters/files.py` |
-| T5 | Tampering / loss: failed restore overwrites history | `pages.yml` | Restore failure stops the run; `signalops guard` refuses publication if durable tables shrink >10% | `src/signalops/guard.py`, `.github/workflows/pages.yml` |
+| T5 | Tampering / loss: failed restore overwrites history | `pages.yml` | Any release lookup error other than 404 stops the run; `signalops guard` refuses publication if retained rows shrink >10% | `src/signalops/guard.py`, `.github/workflows/pages.yml` |
 | T6 | Information disclosure: API credentials | `.env`, Actions secrets | `.env` is git-ignored and read without shell evaluation; secrets reach only the DB collection step; CI scans tracked files for credential assignments | `src/signalops/sync.py`, `scripts/release_check.py` |
 | T7 | Elevation: compromised third-party action | GitHub Actions | Actions pinned to commit SHAs, updated by Dependabot; workflow default `contents: read`, per-job grants | `.github/workflows/`, `.github/dependabot.yml` |
 | T8 | Elevation: vulnerable code path | Source | CodeQL on every pull request and weekly | `.github/workflows/codeql.yml` |

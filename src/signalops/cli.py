@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import sqlite3
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -102,8 +102,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--max-drop",
         type=float,
         default=0.10,
-        help="largest tolerated fractional shrink per table (retention); default 0.10",
+        help="largest tolerated fractional shrink per table; default 0.10",
     )
+    guard.add_argument(
+        "--retained-only",
+        action="store_true",
+        help="snapshot only rows the configured retention will keep (needs --config)",
+    )
+    guard.add_argument("--config", type=Path, default=default_config)
     return parser
 
 
@@ -317,11 +323,19 @@ def main(argv: list[str] | None = None) -> int:
         return 2 if summary.operational_failures or summary.quality_failures else 0
     if args.command == "guard":
         if args.action == "snapshot":
-            counts = write_snapshot(args.database, args.baseline)
-            print("baseline: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())))
+            since = None
+            if args.retained_only:
+                # One day of margin: rows that are still kept when this run's retention executes.
+                days = load_settings(args.config).retention_days - 1
+                since = datetime.now(UTC) - timedelta(days=days)
+            snapshot = write_snapshot(args.database, args.baseline, since)
+            window = f" (rows since {since.isoformat(timespec='seconds')})" if since else ""
+            counts = ", ".join(f"{k}={v}" for k, v in sorted(snapshot.counts.items()))
+            print(f"baseline{window}: {counts}")
             return 0
+        baseline = read_snapshot(args.baseline)
         violations = check_counts(
-            read_snapshot(args.baseline), table_counts(args.database), max_drop=args.max_drop
+            baseline.counts, table_counts(args.database, baseline.since), max_drop=args.max_drop
         )
         for violation in violations:
             print(f"REFUSE: {violation}")

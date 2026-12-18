@@ -29,6 +29,19 @@ jobs:
           version="$(python -c 'import re,pathlib;print(re.search(r"__version__ = \"(.+?)\"", pathlib.Path("src/signalops/__init__.py").read_text()).group(1))')"
           test "v${version}" = "${GITHUB_REF_NAME}" || {
             echo "::error::tag ${GITHUB_REF_NAME} does not match package version ${version}"; exit 1; }
+      - name: Check the changelog entry before publishing anything
+        run: |
+          # Fail here, before the image is pushed, rather than after it.
+          heading="$(grep -E "^## \[${GITHUB_REF_NAME#v}\]" CHANGELOG.md || true)"
+          test -n "${heading}" || {
+            echo "::error::CHANGELOG.md has no entry for ${GITHUB_REF_NAME}"; exit 1; }
+          if grep -qi unreleased <<<"${heading}"; then
+            echo "::error::date the ${GITHUB_REF_NAME} changelog entry before tagging"; exit 1
+          fi
+          awk -v v="${GITHUB_REF_NAME#v}" '
+            index($0, "## [" v "]") == 1 {p=1; next} p && /^## \[/ {exit} p' CHANGELOG.md \
+            > release-notes.md
+          test -s release-notes.md
       - name: Build distributions
         run: |
           python -m pip install build
@@ -65,7 +78,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="$(awk -v v="${GITHUB_REF_NAME#v}" '
-            $0 ~ "^## \\[" v "\\]" {p=1; next} p && /^## \[/ {exit} p' CHANGELOG.md)"
           gh release create "${GITHUB_REF_NAME}" dist/* \
-            --title "SIGNAL//OPS ${GITHUB_REF_NAME}" --notes "${notes:-See CHANGELOG.md}" --verify-tag
+            --title "SIGNAL//OPS ${GITHUB_REF_NAME}" --notes-file release-notes.md --verify-tag

@@ -14,6 +14,8 @@ on:
     # Hourly at a quiet minute. GitHub does not guarantee schedule timing; the dataset intervals
     # in config/datasets/ decide which feeds are actually due on each run.
     - cron: "17 * * * *"
+    # Weekly keep-alive (also collects, which is harmless); see keep-schedule-alive below.
+    - cron: "41 3 * * 1"
   workflow_dispatch:
     inputs:
       collect_live:
@@ -21,6 +23,11 @@ on:
         required: true
         default: true
         type: boolean
+      guard_max_drop:
+        description: Largest tolerated shrink of retained rows (raise only for a deliberate recovery)
+        required: false
+        default: "0.10"
+        type: string
 
 # Default to read-only; each job asks for exactly what it needs.
 permissions:
@@ -55,19 +62,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh release view live-data >/dev/null 2>&1; then
-            # The release exists, so a failed download must stop the run. Continuing would
-            # publish a fresh database over the accumulated history.
+          # Only a 404 means "no release yet". Any other lookup failure (5xx, rate limit, auth)
+          # must stop the run: treating it as a first run would publish an empty database.
+          if lookup="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/live-data" 2>&1 >/dev/null)"; then
             gh release download live-data --pattern signalops-live-data.tar.gz \
               --output signalops-live-data.tar.gz
             tar -tzf signalops-live-data.tar.gz >/dev/null
             tar -xzf signalops-live-data.tar.gz
             test -s runtime/signalops.sqlite
-          else
+          elif grep -q "HTTP 404" <<<"${lookup}"; then
             echo "::notice::No live-data release yet; starting a new rolling database."
+          else
+            echo "::error::Could not look up the live-data release: ${lookup}"
+            exit 1
           fi
-          signalops guard snapshot --database runtime/signalops.sqlite \
-            --baseline guard-baseline.json
+          # Count only rows that this run's retention keeps, so a long pause cannot lock the guard.
+          signalops guard snapshot --retained-only --config config/base.toml \
+            --database runtime/signalops.sqlite --baseline guard-baseline.json
 
       - name: Collect synchronized DWD snapshot
         if: env.SIGNALOPS_COLLECT_LIVE == 'true'
@@ -97,9 +108,11 @@ jobs:
         run: PYTHONPATH=src python scripts/release_check.py --database runtime/signalops.sqlite
       - name: Refuse to publish a shrunken database
         if: env.SIGNALOPS_COLLECT_LIVE == 'true'
+        env:
+          MAX_DROP: ${{ inputs.guard_max_drop || '0.10' }}
         run: |
           signalops guard check --database runtime/signalops.sqlite \
-            --baseline guard-baseline.json --max-drop 0.10
+            --baseline guard-baseline.json --max-drop "${MAX_DROP}"
       - name: Publish rolling live database
         if: env.SIGNALOPS_COLLECT_LIVE == 'true' && success()
         env:
@@ -107,9 +120,10 @@ jobs:
         run: |
           set -euo pipefail
           tar -czf signalops-live-data.tar.gz runtime
-          gh release view live-data >/dev/null 2>&1 || \
+          if ! gh api "repos/${GITHUB_REPOSITORY}/releases/tags/live-data" >/dev/null 2>&1; then
             gh release create live-data --title "Rolling live data" \
               --notes "180-day analytics with 30 days of replayable raw source data." --prerelease
+          fi
           gh release upload live-data signalops-live-data.tar.gz --clobber
       - name: Summarise run
         if: always() && env.SIGNALOPS_COLLECT_LIVE == 'true'
@@ -150,8 +164,9 @@ jobs:
 
   keep-schedule-alive:
     # GitHub disables scheduled workflows after 60 days without repository activity; this
-    # happened on 2026-11-14. Re-enabling the workflow through the API resets that timer.
-    if: github.event_name == 'schedule'
+    # happened on 2026-11-14. Re-enabling the workflow through the API resets that timer;
+    # once a week is ample.
+    if: github.event_name == 'schedule' && github.event.schedule == '41 3 * * 1'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

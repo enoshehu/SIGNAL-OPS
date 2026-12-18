@@ -140,9 +140,12 @@ implemented them.
 
 - **Context:** the scheduled job restored the rolling database with `|| true` and uploaded the
   result with `--clobber`; a failed download would have replaced months of history.
-- **Decision:** a failed restore of an existing release stops the run; `signalops guard` records
-  row counts of durable tables before collection and refuses upload if any shrinks by more
-  than 10% (retention removes far less per run).
+- **Decision:** only an HTTP 404 on the release lookup counts as "first run"; any other failure
+  stops the run. `signalops guard` records, before collection, the row counts of durable tables
+  inside the retention window (rows retention will keep) and refuses upload if any shrinks by
+  more than 10%. Counting the whole table would turn a long pause into a permanent refusal,
+  because retention would legitimately delete most rows; a manual workflow input can raise the
+  tolerance for a deliberate recovery.
 - **Consequence:** a broken restore now fails loudly and opens the incident issue instead of
   silently losing data.
 
@@ -171,8 +174,10 @@ implemented them.
 - **Context:** delay counts per city-hour are overdispersed, hours within a day are correlated,
   and network-wide disruption coincides with arbitrary weather.
 - **Decision:** NB2 regression with log(matched stops) offset, ML-estimated dispersion,
-  city/hour/weekday/temperature controls, a leave-one-out network delay rate, and
-  day-clustered standard errors; DB's 6- and 16-minute thresholds as outcomes.
+  city/hour/weekday/temperature controls and day-clustered standard errors; DB's 6- and
+  16-minute thresholds as outcomes. A leave-one-out network delay rate is reported as a
+  conservative check only: neighbouring hubs share weather, so it can absorb the effect being
+  measured. Exposure is re-tested with planned instead of matched stops.
 - **Consequence:** results are rate ratios with honest intervals; the dependency on pandas and
   statsmodels is isolated in an optional extra so the pipeline stays standard-library only.
 

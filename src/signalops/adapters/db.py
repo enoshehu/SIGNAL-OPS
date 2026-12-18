@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from signalops.config import DBSettings
 from signalops.domain import RawArtifact, RawRecord
 from signalops.http import HttpClient
+from signalops.safeparse import parse_xml
 
 
 class DeutscheBahnTimetablesAdapter:
@@ -75,7 +76,7 @@ class DeutscheBahnTimetablesAdapter:
 
     def parse(self, artifact: RawArtifact) -> Iterable[RawRecord]:
         try:
-            root = ElementTree.fromstring(artifact.content)
+            root = parse_xml(artifact.content)
         except ElementTree.ParseError as exc:
             raise ValueError("DB response is not valid XML") from exc
         feed = str(artifact.provenance.get("feed", "plan"))

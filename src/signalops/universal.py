@@ -8,10 +8,10 @@ from collections.abc import Callable
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
-from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
 
 from signalops.catalog import DatasetDefinition
+from signalops.safeparse import parse_xml
 from signalops.storage import SQLiteRecordStore
 
 SCHEMA = """
@@ -204,7 +204,7 @@ def _rail(connection: sqlite3.Connection, definition: DatasetDefinition, rows: l
         entity_key = f"db:{payload['station_eva']}"
         if entity_key not in entity_keys:
             continue
-        stop = ElementTree.fromstring(payload["raw_xml"])
+        stop = parse_xml(payload["raw_xml"])
         for tag, event_type in (("ar", "arrival"), ("dp", "departure")):
             event = stop.find(tag)
             if event is None:

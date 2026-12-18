@@ -13,6 +13,7 @@ from zipfile import BadZipFile, ZipFile
 from signalops.config import DWDSettings
 from signalops.domain import RawArtifact, RawRecord
 from signalops.http import HttpClient
+from signalops.safeparse import check_zip
 
 
 class _Product(TypedDict):
@@ -104,6 +105,7 @@ class DWDOpenDataAdapter:
             archive = ZipFile(BytesIO(artifact.content))
         except BadZipFile as exc:
             raise ValueError("DWD response is not a valid ZIP archive") from exc
+        check_zip(archive)
         product = PRODUCTS[self.product]
         names = [
             name

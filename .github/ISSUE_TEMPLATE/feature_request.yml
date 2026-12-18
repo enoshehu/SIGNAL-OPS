@@ -1,0 +1,17 @@
+name: Feature or data source
+description: Propose a change, a new check, or a new dataset
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What question can't be answered today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal and acceptance criteria
+    validations:
+      required: true

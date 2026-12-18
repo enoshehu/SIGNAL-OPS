@@ -1,0 +1,52 @@
+# Local stack: a collector that runs hourly and a static dashboard on http://localhost:8000.
+#   docker compose up --build
+# DB credentials are read from .env (never committed); DWD collection works without them.
+
+name: signalops
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: [/tmp]
+
+services:
+  collector:
+    build: .
+    image: ghcr.io/enoshehu/signal-ops:local
+    <<: *hardening
+    env_file:
+      - path: .env
+        required: false
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          signalops sync --config /app/config/base.toml --env-file /dev/null || true
+          sleep 3600
+        done
+    volumes:
+      - data:/data
+      - site:/app/site
+    restart: unless-stopped
+
+  dashboard:
+    image: ghcr.io/enoshehu/signal-ops:local
+    <<: *hardening
+    depends_on: [collector]
+    entrypoint: ["python", "-m", "http.server", "8000", "--directory", "/app/site"]
+    command: []
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - site:/app/site:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  data:
+  site:

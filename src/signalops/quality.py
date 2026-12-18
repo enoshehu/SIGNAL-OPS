@@ -6,12 +6,13 @@ import hashlib
 import json
 import sqlite3
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
 
 from signalops.catalog import DatasetDefinition
+from signalops.coerce import as_int
 from signalops.storage import SQLiteRecordStore
 
 QUALITY_SCHEMA = """
@@ -215,7 +216,7 @@ def _valid_time(value: str) -> bool:
 
 
 def _freshness(rows: list[tuple], rule: dict[str, object]) -> QualityResult:
-    max_age = int(rule["max_age_minutes"])
+    max_age = as_int(rule["max_age_minutes"])
     timestamps = [datetime.fromisoformat(row[2]) for row in rows if _valid_time(row[2])]
     if not timestamps:
         return QualityResult(
@@ -263,20 +264,20 @@ def _schema_drift(
         "SELECT payload_json FROM parsed_raw_records WHERE import_id = ?", (import_id,)
     ).fetchall()
     total = len(payloads)
-    fields: dict[str, dict[str, object]] = {}
+    fields: dict[str, _FieldStats] = {}
     for (payload_json,) in payloads:
         for key, value in json.loads(payload_json).items():
-            field = fields.setdefault(key, {"types": set(), "nullable": False, "present": 0})
-            field["present"] = int(field["present"]) + 1
+            field = fields.setdefault(key, _FieldStats())
+            field.present += 1
             if value is None:
-                field["nullable"] = True
+                field.nullable = True
             else:
-                field["types"].add(_json_type(value))
+                field.types.add(_json_type(value))
     schema = {
         key: {
-            "types": sorted(field["types"]),
-            "nullable": field["nullable"],
-            "present": field["present"],
+            "types": sorted(field.types),
+            "nullable": field.nullable,
+            "present": field.present,
             "total": total,
         }
         for key, field in sorted(fields.items())
@@ -351,9 +352,20 @@ def _signature(schema: dict[str, dict[str, object]]) -> dict[str, dict[str, obje
     }
 
 
+@dataclass(slots=True)
+class _FieldStats:
+    types: set[str] = field(default_factory=set)
+    nullable: bool = False
+    present: int = 0
+
+
+def _type_set(value: object) -> set[str]:
+    return {str(item) for item in value} if isinstance(value, list | tuple | set) else set()
+
+
 def _field_changed(old: dict[str, object], new: dict[str, object]) -> bool:
-    old_types = set(old.get("types", []))
-    new_types = set(new.get("types", []))
+    old_types = _type_set(old.get("types"))
+    new_types = _type_set(new.get("types"))
     type_changed = bool(old_types and new_types and old_types != new_types)
     old_required = old.get("present") == old.get("total")
     new_required = new.get("present") == new.get("total")

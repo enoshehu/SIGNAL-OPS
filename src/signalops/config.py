@@ -7,6 +7,8 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from signalops.coerce import as_int
+
 
 class ConfigurationError(ValueError):
     """Raised when configuration cannot be loaded or validated."""
@@ -74,7 +76,7 @@ class Settings:
 def _source(table: dict[str, object], label: str) -> SourceSettings:
     try:
         base_url = str(table["base_url"]).rstrip("/")
-        timeout = int(table["timeout_seconds"])
+        timeout = as_int(table["timeout_seconds"])
     except (KeyError, TypeError, ValueError) as exc:
         raise ConfigurationError(f"Invalid {label} source configuration") from exc
     if not base_url.startswith("https://") or timeout <= 0:
@@ -111,8 +113,8 @@ def load_settings(path: str | Path = "config/base.toml") -> Settings:
             for key, value in raw["cities"].items()
         )
         default_city = str(app.get("default_city", "essen"))
-        retention_days = int(app.get("retention_days", 7))
-        raw_retention_days = int(app.get("raw_retention_days", min(retention_days, 30)))
+        retention_days = as_int(app.get("retention_days", 7))
+        raw_retention_days = as_int(app.get("raw_retention_days", min(retention_days, 30)))
     except (OSError, KeyError, TypeError, tomllib.TOMLDecodeError) as exc:
         raise ConfigurationError(f"Could not load configuration from {config_path}") from exc
 

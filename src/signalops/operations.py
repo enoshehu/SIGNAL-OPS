@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from signalops.analysis import hourly_summary
+from signalops.coerce import as_float, as_int
 from signalops.quality import QualityResult
 
 OPERATIONS_SCHEMA = """
@@ -60,8 +61,8 @@ def analysis_signals(
         city = str(row["city"])
         hour = str(row["hour_utc"])
         maximum = row.get("maximum_delay_minutes")
-        cancellations = int(row.get("cancelled_events") or 0)
-        if maximum is not None and float(maximum) > delay_threshold:
+        cancellations = as_int(row.get("cancelled_events") or 0)
+        if maximum is not None and as_float(maximum) > delay_threshold:
             signals.append(
                 Signal(
                     f"delay_over_threshold:{city}:{hour}",
@@ -69,7 +70,7 @@ def analysis_signals(
                     city,
                     "high",
                     detected_at,
-                    float(maximum),
+                    as_float(maximum),
                     delay_threshold,
                     f"Maximum positive delay in {city} exceeded {delay_threshold:g} minutes",
                     {"hour_utc": hour, "matched_events_only": True},
@@ -83,7 +84,7 @@ def analysis_signals(
                     city,
                     "high",
                     detected_at,
-                    float(cancellations),
+                    as_float(cancellations),
                     0,
                     f"{cancellations} matched cancellation event(s) detected in {city}",
                     {"hour_utc": hour, "matched_events_only": True},

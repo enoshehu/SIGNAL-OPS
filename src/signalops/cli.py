@@ -215,14 +215,14 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError(f"Unsupported source in metadata: {artifact.source}")
             database_path = settings.data_dir / "signalops.sqlite"
             with SQLiteRecordStore(database_path) as store:
-                result = store.store(artifact, args.path, adapter.parse(artifact))
+                stored = store.store(artifact, args.path, adapter.parse(artifact))
         except (OSError, KeyError, RuntimeError, ValueError, sqlite3.Error) as exc:
             print(f"Replay failed: {exc}")
             return 2
         print(f"verified raw file: {args.path}")
         print(f"database: {database_path}")
-        print(f"records seen: {result.records_seen}")
-        print(f"new records inserted: {result.records_inserted}")
+        print(f"records seen: {stored.records_seen}")
+        print(f"new records inserted: {stored.records_inserted}")
         return 0
     if args.command == "normalize":
         try:
@@ -253,9 +253,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Quality check failed: {exc}")
             return 2
         print(f"city: {city.name}")
-        for result in results:
-            print(f"{result.rule}: {result.status} ({result.failed}/{result.checked} failed)")
-        return int(any(result.status == "failure" for result in results))
+        for check in results:
+            print(f"{check.rule}: {check.status} ({check.failed}/{check.checked} failed)")
+        return int(any(check.status == "failure" for check in results))
     if args.command == "analyze":
         try:
             settings = load_settings(args.config)

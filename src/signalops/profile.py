@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from signalops.analysis import hourly_summary
+from signalops.coerce import as_float, as_int
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,18 +31,18 @@ def _condition_rows(rows: list[dict[str, object]], name: str) -> list[dict[str, 
     if name == "all paired hours":
         return rows
     if name == "hot (≥30 °C)":
-        return [row for row in rows if float(row.get("air_temperature_c") or -999) >= 30]
+        return [row for row in rows if as_float(row.get("air_temperature_c") or -999) >= 30]
     if name == "rain (≥1 mm/h)":
-        return [row for row in rows if float(row.get("precipitation_mm") or 0) >= 1]
+        return [row for row in rows if as_float(row.get("precipitation_mm") or 0) >= 1]
     if name == "strong wind (≥10 m/s)":
-        return [row for row in rows if float(row.get("wind_speed_m_s") or 0) >= 10]
+        return [row for row in rows if as_float(row.get("wind_speed_m_s") or 0) >= 10]
     if name == "strong gust (≥15 m/s)":
-        return [row for row in rows if float(row.get("wind_gust_m_s") or 0) >= 15]
+        return [row for row in rows if as_float(row.get("wind_gust_m_s") or 0) >= 15]
     raise ValueError(f"Unknown condition: {name}")
 
 
 def condition_summaries(database: Path) -> tuple[ConditionSummary, ...]:
-    paired = [row for row in hourly_summary(database) if int(row.get("paired") or 0)]
+    paired = [row for row in hourly_summary(database) if as_int(row.get("paired") or 0)]
     summaries: list[ConditionSummary] = []
     for name in (
         "all paired hours",
@@ -55,10 +56,10 @@ def condition_summaries(database: Path) -> tuple[ConditionSummary, ...]:
             ConditionSummary(
                 condition=name,
                 city_hours=len(rows),
-                planned_events=sum(int(row.get("planned_events") or 0) for row in rows),
-                matched_events=sum(int(row.get("matched_change_events") or 0) for row in rows),
-                delayed_events=sum(int(row.get("delayed_events") or 0) for row in rows),
-                cancelled_events=sum(int(row.get("cancelled_events") or 0) for row in rows),
+                planned_events=sum(as_int(row.get("planned_events") or 0) for row in rows),
+                matched_events=sum(as_int(row.get("matched_change_events") or 0) for row in rows),
+                delayed_events=sum(as_int(row.get("delayed_events") or 0) for row in rows),
+                cancelled_events=sum(as_int(row.get("cancelled_events") or 0) for row in rows),
             )
         )
     return tuple(summaries)
@@ -70,7 +71,7 @@ def _percentage(value: float | None) -> str:
 
 def render_profile(database: Path) -> str:
     rows = hourly_summary(database)
-    paired = [row for row in rows if int(row.get("paired") or 0)]
+    paired = [row for row in rows if as_int(row.get("paired") or 0)]
     cities = ("duesseldorf", "duisburg", "essen", "koeln")
     lines = [
         "# Paired weather × railway window profile",

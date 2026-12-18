@@ -7,13 +7,21 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from io import BytesIO, TextIOWrapper
 from pathlib import PurePosixPath
+from typing import TypedDict
 from zipfile import BadZipFile, ZipFile
 
 from signalops.config import DWDSettings
 from signalops.domain import RawArtifact, RawRecord
 from signalops.http import HttpClient
 
-PRODUCTS = {
+
+class _Product(TypedDict):
+    prefix: str
+    quality: str
+    fields: dict[str, str]
+
+
+PRODUCTS: dict[str, _Product] = {
     "air_temperature": {
         "prefix": "produkt_tu_stunde_",
         "quality": "QN_9",

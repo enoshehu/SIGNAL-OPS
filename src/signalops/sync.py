@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import sqlite3
+import sys
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -20,6 +21,7 @@ from signalops.adapters import (
 )
 from signalops.analysis import export_hourly_csv, hourly_summary
 from signalops.catalog import DatasetDefinition, load_catalog
+from signalops.coerce import as_int
 from signalops.config import Settings, load_settings
 from signalops.operations import run_operational_cycle
 from signalops.profile import write_profile
@@ -264,7 +266,7 @@ def _exclusive_sync(data_dir: Path) -> Iterator[None]:
             _release(lock)
 
 
-if os.name == "nt":  # pragma: no cover - exercised on Windows only
+if sys.platform == "win32":  # pragma: no cover - exercised on Windows only
     import msvcrt
 
     def _acquire(lock) -> None:
@@ -329,7 +331,7 @@ def _synchronize_locked(
     with SQLiteRecordStore(database) as store:
         for target in targets:
             due, last_success = target_is_due(store.connection, target, current_time)
-            if not force and not due:
+            if not force and not due and last_success is not None:
                 next_due = last_success + timedelta(minutes=target.dataset.refresh_minutes)
                 items.append(
                     SyncItemResult(target.label, "skipped", f"next due {next_due.isoformat()}")
@@ -398,13 +400,13 @@ def _synchronize_locked(
         database, settings.data_dir / "processed" / "rhine_ruhr_hourly.csv"
     )
     rows = hourly_summary(database)
-    paired_hours = sum(int(row.get("paired") or 0) for row in rows)
+    paired_hours = sum(as_int(row.get("paired") or 0) for row in rows)
     publish_context = database_publish_context(database)
     write_dashboard_json(
         rows,
         project_root / "site" / "data" / "summary.json",
         provenance={"dataDatabaseUpdatedAt": publish_context["dataDatabaseUpdatedAt"]},
-        quality_results=publish_context["qualityResults"],
+        quality_results=_as_mapping(publish_context["qualityResults"]),
     )
     write_profile(database, settings.data_dir / "processed" / "paired_window_profile.md")
     signals_detected, incidents_opened = run_operational_cycle(database)
@@ -418,3 +420,7 @@ def _synchronize_locked(
         quality_failures=tuple(quality_failures),
         retention=retention,
     )
+
+
+def _as_mapping(value: object) -> dict[str, object]:
+    return {str(key): item for key, item in value.items()} if isinstance(value, dict) else {}

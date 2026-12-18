@@ -10,6 +10,8 @@ from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
+from signalops.coerce import as_float, as_int
+
 CITY_KEYS = ("duesseldorf", "duisburg", "essen", "koeln")
 DISPLAY_NAMES = {
     "duesseldorf": "Düsseldorf",
@@ -22,6 +24,10 @@ READINESS_MIN_PAIRED_HOURS_PER_CITY = 24
 READINESS_MIN_SPAN_HOURS = 72
 READINESS_MIN_OVERLAP_COVERAGE = 0.5
 READINESS_MIN_MATCH_COVERAGE = 0.8
+
+
+def _as_list(value: object) -> list[object]:
+    return list(value) if isinstance(value, list | tuple) else []
 
 
 def database_publish_context(database: Path) -> dict[str, object]:
@@ -101,7 +107,7 @@ def _source_health(
     checks = [
         check
         for dataset in datasets
-        for check in quality_results.get(dataset, [])
+        for check in _as_list(quality_results.get(dataset))
         if isinstance(check, dict)
     ]
     failures = [check for check in checks if check.get("status") == "failure"]
@@ -160,17 +166,17 @@ def dashboard_payload(
     for row in rows:
         city_rows.setdefault(str(row["city"]), []).append(row)
         hour = str(row.get("hour_utc") or "")
-        if hour and int(row.get("weather_available") or 0):
+        if hour and as_int(row.get("weather_available") or 0):
             weather_hours.append(hour)
-        if hour and int(row.get("rail_available") or 0):
+        if hour and as_int(row.get("rail_available") or 0):
             rail_hours.append(hour)
-        if hour and int(row.get("paired") or 0):
+        if hour and as_int(row.get("paired") or 0):
             paired_hours.append(hour)
-            delayed = int(row.get("delayed_events") or 0)
-            matched = int(row.get("matched_change_events") or 0)
-            delay_total = float(row.get("positive_delay_minutes_total") or 0)
+            delayed = as_int(row.get("delayed_events") or 0)
+            matched = as_int(row.get("matched_change_events") or 0)
+            delay_total = as_float(row.get("positive_delay_minutes_total") or 0)
             if not delay_total and row.get("average_delay_minutes") is not None:
-                delay_total = float(row["average_delay_minutes"]) * delayed
+                delay_total = as_float(row["average_delay_minutes"]) * delayed
             paired_samples.append(
                 {
                     "city": str(row["city"]),
@@ -184,10 +190,10 @@ def dashboard_payload(
                         "windGust": row.get("wind_gust_m_s"),
                     },
                     "rail": {
-                        "planned": int(row.get("planned_events") or 0),
+                        "planned": as_int(row.get("planned_events") or 0),
                         "matched": matched,
                         "delayed": delayed,
-                        "cancelled": int(row.get("cancelled_events") or 0),
+                        "cancelled": as_int(row.get("cancelled_events") or 0),
                         "positiveDelayRate": round(delayed / matched, 4) if matched else None,
                         "meanPositiveDelay": (round(delay_total / delayed, 1) if delayed else None),
                     },
@@ -197,36 +203,39 @@ def dashboard_payload(
     cities: list[dict[str, object]] = []
     for key in CITY_KEYS:
         scoped = city_rows.get(key, [])
-        plans = sum(int(row.get("planned_events") or 0) for row in scoped)
-        matched = sum(int(row.get("matched_change_events") or 0) for row in scoped)
-        classified = sum(int(row.get("classified_change_events") or 0) for row in scoped)
-        cancelled = sum(int(row.get("cancelled_events") or 0) for row in scoped)
-        delayed = sum(int(row.get("delayed_events") or 0) for row in scoped)
-        delay_minutes = sum(float(row.get("positive_delay_minutes_total") or 0) for row in scoped)
+        plans = sum(as_int(row.get("planned_events") or 0) for row in scoped)
+        matched = sum(as_int(row.get("matched_change_events") or 0) for row in scoped)
+        classified = sum(as_int(row.get("classified_change_events") or 0) for row in scoped)
+        cancelled = sum(as_int(row.get("cancelled_events") or 0) for row in scoped)
+        delayed = sum(as_int(row.get("delayed_events") or 0) for row in scoped)
+        delay_minutes = sum(
+            as_float(row.get("positive_delay_minutes_total") or 0) for row in scoped
+        )
         if not delay_minutes:  # Compatibility for callers supplying pre-v2 analysis rows.
             delay_minutes = sum(
-                float(row["average_delay_minutes"]) * int(row.get("delayed_events") or 0)
+                as_float(row["average_delay_minutes"]) * as_int(row.get("delayed_events") or 0)
                 for row in scoped
                 if row.get("average_delay_minutes") is not None
             )
         if not classified:
             classified = sum(
                 min(
-                    int(row.get("matched_change_events") or 0),
-                    int(row.get("cancelled_events") or 0) + int(row.get("delayed_events") or 0),
+                    as_int(row.get("matched_change_events") or 0),
+                    as_int(row.get("cancelled_events") or 0)
+                    + as_int(row.get("delayed_events") or 0),
                 )
                 for row in scoped
             )
         maximums = [
-            float(row["maximum_delay_minutes"])
+            as_float(row["maximum_delay_minutes"])
             for row in scoped
             if row.get("maximum_delay_minutes") is not None
         ]
-        weather_rows = [row for row in scoped if int(row.get("weather_available") or 0)]
+        weather_rows = [row for row in scoped if as_int(row.get("weather_available") or 0)]
         city_paired = [
             str(row["hour_utc"])
             for row in scoped
-            if row.get("hour_utc") and int(row.get("paired") or 0)
+            if row.get("hour_utc") and as_int(row.get("paired") or 0)
         ]
         latest_weather = max(
             weather_rows, key=lambda row: str(row.get("hour_utc") or ""), default=None
@@ -291,9 +300,9 @@ def dashboard_payload(
     overlap_coverage = (
         len(paired_hours) / expected_overlap_city_hours if expected_overlap_city_hours else 0.0
     )
-    total_plans = sum(int(city["plans"]) for city in cities)
-    total_matched = sum(int(city["matched"]) for city in cities)
-    total_classified = sum(int(city["classified"]) for city in cities)
+    total_plans = sum(as_int(city["plans"]) for city in cities)
+    total_matched = sum(as_int(city["matched"]) for city in cities)
+    total_classified = sum(as_int(city["classified"]) for city in cities)
     latest_weather_at = windows["weather"]["end"]
     latest_rail_at = windows["rail"]["end"]
     sources = [
@@ -338,7 +347,7 @@ def dashboard_payload(
         str(city["name"])
         for city in cities
         if city["matchCoverage"] is not None
-        and float(city["matchCoverage"]) < READINESS_MIN_MATCH_COVERAGE
+        and as_float(city["matchCoverage"]) < READINESS_MIN_MATCH_COVERAGE
     ]
     if low_coverage_cities and sources[2]["state"] == "READY":
         sources[2]["state"] = "DEGRADED"
@@ -348,7 +357,7 @@ def dashboard_payload(
     source_gate = all(source["state"] not in {"FAILED", "STALE"} for source in sources)
     match_coverage = total_matched / total_plans if total_plans else 0.0
     city_match_coverages = [
-        float(city["matchCoverage"]) for city in cities if city["matchCoverage"] is not None
+        as_float(city["matchCoverage"]) for city in cities if city["matchCoverage"] is not None
     ]
     minimum_city_match_coverage = min(city_match_coverages, default=0.0)
     criteria = [
@@ -362,10 +371,11 @@ def dashboard_payload(
         {
             "key": "pairedHoursPerCity",
             "label": "Paired hours in every city",
-            "actual": min(int(city["pairedHours"]) for city in cities),
+            "actual": min(as_int(city["pairedHours"]) for city in cities),
             "required": READINESS_MIN_PAIRED_HOURS_PER_CITY,
             "passed": all(
-                int(city["pairedHours"]) >= READINESS_MIN_PAIRED_HOURS_PER_CITY for city in cities
+                as_int(city["pairedHours"]) >= READINESS_MIN_PAIRED_HOURS_PER_CITY
+                for city in cities
             ),
         },
         {
@@ -452,10 +462,10 @@ def dashboard_payload(
             "classified": total_classified,
             "unmatched": max(0, total_plans - total_matched),
             "unclassified": max(0, total_matched - total_classified),
-            "delayed": sum(int(city["delayed"]) for city in cities),
-            "cancelled": sum(int(city["cancelled"]) for city in cities),
+            "delayed": sum(as_int(city["delayed"]) for city in cities),
+            "cancelled": sum(as_int(city["cancelled"]) for city in cities),
             "positiveDelayMinutesTotal": sum(
-                float(city["positiveDelayMinutesTotal"]) for city in cities
+                as_float(city["positiveDelayMinutesTotal"]) for city in cities
             ),
             "matchCoverage": round(match_coverage, 4) if total_plans else None,
         },

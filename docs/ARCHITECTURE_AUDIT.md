@@ -69,9 +69,10 @@ both deployment modes:
 - Schedule: collect public DWD data without credentials, add DB data when GitHub Secrets are
   configured, run quality checks, and publish only when no rule returns `failure`.
 
-The scheduled workflow runs every 15 minutes. It restores one replaceable `live-data` GitHub
+The scheduled workflow runs hourly. It restores one replaceable `live-data` GitHub
 Release asset, downloads only feeds that are due, enforces bounded analytical/raw retention, rebuilds the site,
-then replaces the asset only after success. This avoids permanent binary database history and
+then replaces the asset only after success and only if no durable table shrank by more than the
+retention tolerance (`signalops guard`). A failed restore stops the run instead of overwriting history. This avoids permanent binary database history and
 unbounded Actions-cache generations. Failures open or update one duplicate-safe GitHub issue.
 
 ## Scope decisions

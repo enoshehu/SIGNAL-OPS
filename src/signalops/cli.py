@@ -19,6 +19,7 @@ from signalops.adapters import (
 from signalops.analysis import export_hourly_csv
 from signalops.catalog import load_catalog
 from signalops.config import ConfigurationError, load_settings
+from signalops.guard import check_counts, read_snapshot, table_counts, write_snapshot
 from signalops.history import backfill_weather
 from signalops.operations import run_operational_cycle
 from signalops.pipeline import IngestionPipeline
@@ -96,6 +97,18 @@ def build_parser() -> argparse.ArgumentParser:
     backfill.add_argument("--config", type=Path, default=default_config)
     backfill.add_argument("--days", type=int, default=180)
     backfill.add_argument("--city", action="append", default=[], help="limit to one city key")
+    guard = subparsers.add_parser(
+        "guard", help="snapshot or check durable row counts before publishing a database"
+    )
+    guard.add_argument("action", choices=("snapshot", "check"))
+    guard.add_argument("--database", type=Path, required=True)
+    guard.add_argument("--baseline", type=Path, required=True, help="JSON row-count snapshot")
+    guard.add_argument(
+        "--max-drop",
+        type=float,
+        default=0.10,
+        help="largest tolerated fractional shrink per table (retention); default 0.10",
+    )
     return parser
 
 
@@ -314,4 +327,18 @@ def main(argv: list[str] | None = None) -> int:
         if summary.quality_failures:
             print("quality warnings: " + ", ".join(summary.quality_failures))
         return 2 if summary.operational_failures or summary.quality_failures else 0
+    if args.command == "guard":
+        if args.action == "snapshot":
+            counts = write_snapshot(args.database, args.baseline)
+            print("baseline: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())))
+            return 0
+        violations = check_counts(
+            read_snapshot(args.baseline), table_counts(args.database), max_drop=args.max_drop
+        )
+        for violation in violations:
+            print(f"REFUSE: {violation}")
+        if violations:
+            return 3
+        print("guard passed: no durable table shrank beyond the retention tolerance")
+        return 0
     return 1

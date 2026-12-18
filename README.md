@@ -105,7 +105,7 @@ The synchronizer reads secrets from `.env` without executing it, prevents concur
 each raw response and checksum, and isolates failures by city and feed. It enforces the configured
 180-day analytical window and 30-day raw-artifact window; future timetable rows remain available
 for live operation. Refresh intervals live in `config/datasets/`: DB changes every
-15 minutes, DB plans hourly, live DWD observations hourly, temperature and humidity every six
+15 minutes when run locally or by a scheduler that fires that often, DB plans hourly, live DWD observations hourly, temperature and humidity every six
 hours, and CDC rain/wind/gust archives daily. Use
 `signalops sync --dry-run` to inspect what is due or `signalops sync --force` for a complete manual
 refresh.
@@ -115,7 +115,7 @@ rolling archives cover the complete period. DB does not publish an equivalent ar
 actual arrivals and departures through the Timetables API, so rail history starts when this collector
 begins running and grows forward to 180 days.
 
-GitHub Actions checks due feeds every 15 minutes and publishes the latest bounded database and raw
+GitHub Actions runs the collector hourly (GitHub may delay scheduled runs) and publishes the latest bounded database and raw
 files as the replaceable `live-data` release asset. Public DWD collection runs without secrets;
 the configured hourly and daily dataset intervals prevent redundant downloads. Configure
 `DB_API_CLIENT_ID` and `DB_API_KEY` as repository Actions secrets to add timetable collection. If

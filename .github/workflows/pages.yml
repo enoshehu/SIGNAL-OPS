@@ -11,7 +11,9 @@ on:
       - "config/**"
       - ".github/workflows/pages.yml"
   schedule:
-    - cron: "7,22,37,52 * * * *"
+    # Hourly at a quiet minute. GitHub does not guarantee schedule timing; the dataset intervals
+    # in config/datasets/ decide which feeds are actually due on each run.
+    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       collect_live:
@@ -20,11 +22,9 @@ on:
         default: true
         type: boolean
 
+# Default to read-only; each job asks for exactly what it needs.
 permissions:
-  actions: read
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 
 concurrency:
   group: pages
@@ -33,29 +33,42 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # upload the rolling live-data release asset
     env:
       SIGNALOPS_COLLECT_LIVE: ${{ github.event_name == 'schedule' || inputs.collect_live == true }}
       SIGNALOPS_FORCE_REFRESH: ${{ github.event_name == 'workflow_dispatch' && inputs.collect_live == true }}
       SIGNALOPS_DB_READY: ${{ secrets.DB_API_CLIENT_ID != '' && secrets.DB_API_KEY != '' }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.13"
           cache: pip
       - name: Install
         run: python -m pip install .
+
       - name: Restore rolling live database
         if: env.SIGNALOPS_COLLECT_LIVE == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download live-data \
-            --pattern signalops-live-data.tar.gz \
-            --output signalops-live-data.tar.gz || true
-          if test -f signalops-live-data.tar.gz; then
+          set -euo pipefail
+          if gh release view live-data >/dev/null 2>&1; then
+            # The release exists, so a failed download must stop the run. Continuing would
+            # publish a fresh database over the accumulated history.
+            gh release download live-data --pattern signalops-live-data.tar.gz \
+              --output signalops-live-data.tar.gz
+            tar -tzf signalops-live-data.tar.gz >/dev/null
             tar -xzf signalops-live-data.tar.gz
+            test -s runtime/signalops.sqlite
+          else
+            echo "::notice::No live-data release yet; starting a new rolling database."
           fi
+          signalops guard snapshot --database runtime/signalops.sqlite \
+            --baseline guard-baseline.json
+
       - name: Collect synchronized DWD snapshot
         if: env.SIGNALOPS_COLLECT_LIVE == 'true'
         env:
@@ -82,44 +95,79 @@ jobs:
       - name: Reconcile live dashboard with rolling database
         if: env.SIGNALOPS_COLLECT_LIVE == 'true'
         run: PYTHONPATH=src python scripts/release_check.py --database runtime/signalops.sqlite
+      - name: Refuse to publish a shrunken database
+        if: env.SIGNALOPS_COLLECT_LIVE == 'true'
+        run: |
+          signalops guard check --database runtime/signalops.sqlite \
+            --baseline guard-baseline.json --max-drop 0.10
       - name: Publish rolling live database
         if: env.SIGNALOPS_COLLECT_LIVE == 'true' && success()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           tar -czf signalops-live-data.tar.gz runtime
           gh release view live-data >/dev/null 2>&1 || \
             gh release create live-data --title "Rolling live data" \
               --notes "180-day analytics with 30 days of replayable raw source data." --prerelease
           gh release upload live-data signalops-live-data.tar.gz --clobber
+      - name: Summarise run
+        if: always() && env.SIGNALOPS_COLLECT_LIVE == 'true'
+        run: |
+          {
+            echo "### Rolling database"
+            echo '```'
+            signalops guard snapshot --database runtime/signalops.sqlite \
+              --baseline guard-after.json || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Rebuild versioned evidence
         if: env.SIGNALOPS_COLLECT_LIVE != 'true'
         run: |
           PYTHONPATH=src python scripts/rebuild_evidence.py
           PYTHONPATH=src python scripts/build_dashboard.py \
             --database build/evidence-rebuild/signalops.sqlite
-      - uses: actions/configure-pages@v6
-      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with:
           path: site
 
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Deploy
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+
+  keep-schedule-alive:
+    # GitHub disables scheduled workflows after 60 days without repository activity; this
+    # happened on 2026-11-14. Re-enabling the workflow through the API resets that timer.
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Re-enable this workflow
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/pages.yml/enable"
 
   report-failure:
     needs: [build, deploy]
     if: ${{ always() && (needs.build.result == 'failure' || needs.deploy.result == 'failure') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
-      contents: read
       issues: write
     env:
       GH_TOKEN: ${{ github.token }}

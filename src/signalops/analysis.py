@@ -21,6 +21,7 @@ COLUMNS = (
     "delayed_events",
     "delayed_6_events",
     "delayed_16_events",
+    "delayed_6_forecast_events",
     "positive_delay_minutes_total",
     "average_delay_minutes",
     "maximum_delay_minutes",
@@ -138,7 +139,7 @@ def hourly_summary(database: Path) -> list[dict[str, object]]:
       SELECT * FROM plan_ranked WHERE row_number = 1
     ),
     change_ranked AS (
-      SELECT s.*,
+      SELECT s.*, a.retrieved_at AS change_retrieved_at,
              ROW_NUMBER() OVER (
                PARTITION BY s.entity_key, s.stop_id, s.event_type
                ORDER BY julianday(a.retrieved_at) DESC, s.import_id DESC
@@ -175,7 +176,8 @@ def hourly_summary(database: Path) -> list[dict[str, object]]:
     ),
     merged_rail AS (
       SELECT p.*, c.event_id AS change_event_id,
-             c.effective_changed_at AS current_at, c.status AS change_status
+             c.effective_changed_at AS current_at, c.status AS change_status,
+             c.change_retrieved_at
       FROM plans p
       LEFT JOIN changes c
         ON c.entity_key = p.entity_key
@@ -213,6 +215,14 @@ def hourly_summary(database: Path) -> list[dict[str, object]]:
                             AND julianday(s.current_at) - julianday(s.planned_at)
                                 >= 16.0 / 1440 - 1e-6
                       THEN 1 ELSE 0 END) AS delayed_16_events,
+             -- The newest change snapshot predates the (expected) time of the stop, so the
+             -- delay is DB's forecast rather than an observation.
+             SUM(CASE WHEN s.change_status != 'cancelled'
+                            AND s.current_at IS NOT NULL
+                            AND julianday(s.current_at) - julianday(s.planned_at)
+                                >= 6.0 / 1440 - 1e-6
+                            AND julianday(s.change_retrieved_at) < julianday(s.current_at)
+                      THEN 1 ELSE 0 END) AS delayed_6_forecast_events,
              SUM(CASE WHEN s.change_status != 'cancelled'
                             AND julianday(s.current_at) > julianday(s.planned_at)
                       THEN (julianday(s.current_at) - julianday(s.planned_at)) * 1440
@@ -239,6 +249,7 @@ def hourly_summary(database: Path) -> list[dict[str, object]]:
            r.planned_arrivals, r.planned_departures, r.planned_events,
            r.matched_change_events, r.classified_change_events,
            r.cancelled_events, r.delayed_events, r.delayed_6_events, r.delayed_16_events,
+           r.delayed_6_forecast_events,
            r.positive_delay_minutes_total,
            r.average_delay_minutes, r.maximum_delay_minutes,
            w.air_temperature_c, w.relative_humidity_pct, w.precipitation_mm,

@@ -4,10 +4,10 @@ A data pipeline that collects Deutsche Bahn timetable changes and DWD weather ob
 Duisburg, Essen, Düsseldorf and Köln Hbf, keeps every raw response as checksummed evidence, and
 tests whether weather and delays move together.
 
-**Result (14 Sep – 14 Nov 2026, 1,630 modelled city-hours, 60,066 matched stops):** rainy hours
-did not have a measurably higher rate of stops ≥6 minutes late — rate ratio **1.04, 95% CI
-[0.96, 1.12]** — after controlling for city, hour, weekday, temperature and network-wide
-disruption. Effects above +12% are ruled out for ordinary rain; storms were too rare to test.
+**Result (14 Sep – 14 Nov 2026, 1,630 modelled city-hours, 59,758 matched stops):** rainy hours
+did not have a measurably higher rate of stops ≥6 minutes late — rate ratio **1.05, 95% CI
+[0.96, 1.14]** — after controlling for city, hour, weekday and temperature. Increases above
+about 14% are ruled out for ordinary rain; storms were too rare to test.
 [Method and limitations →](docs/analysis/WEATHER_EFFECT.md)
 
 [![Verify](https://github.com/enoshehu/SIGNAL-OPS/actions/workflows/ci.yml/badge.svg)](https://github.com/enoshehu/SIGNAL-OPS/actions/workflows/ci.yml)
@@ -54,7 +54,7 @@ disruption. Effects above +12% are ruled out for ordinary rain; storms were too 
 | DB API returns 429/5xx under load | Up to 4 attempts, exponential backoff with full jitter, `Retry-After` honoured | [`http.py`](src/signalops/http.py) |
 | Untrusted XML and ZIP input | DTD/entity declarations rejected; ZIP member count, paths, ratio and size checked before inflating | [`safeparse.py`](src/signalops/safeparse.py) |
 | "Delayed" meant any positive delay — 70.9% of stops | DB's published thresholds: on time below 6 min, plus 16 min | [`analysis.py`](src/signalops/analysis.py) |
-| Overdispersed counts, correlated hours, network-wide disruption | Negative binomial with exposure offset, leave-one-out network control, day-clustered SEs | [`weather_effect.py`](scripts/weather_effect.py) |
+| Overdispersed counts, correlated hours, confounding by time of day | Negative binomial with exposure offset, fixed effects, day-clustered SEs; network control and planned-stop exposure as robustness checks | [`weather_effect.py`](scripts/weather_effect.py) |
 
 All 21 decisions with context and consequences: [docs/DECISIONS.md](docs/DECISIONS.md).
 
@@ -72,15 +72,15 @@ November. Reviewing it later turned up real defects:
   unconditionally — fixed by ADR-017.
 - **Wrong metric.** Any-delay counting made the network look 71% late. The DB definition gives 33%.
 - **Over-counting.** Re-normalising unchanged weather reported duplicate rows as new.
-- **Forecast vs. observed.** 11.7% of "late" stops were last seen before departure, so the value
-  is DB's forecast. This is documented, not yet flagged per row.
+- **Forecast vs. observed.** 10.6% of "late" stops were last seen before the train ran, so the
+  value is DB's forecast. The hourly export now counts them separately.
 
 ## Run it
 
 ```bash
 # Python
 python -m pip install -e '.[dev]'
-python -m unittest discover -s tests          # 120 offline tests
+python -m unittest discover -s tests          # 127 offline tests
 python scripts/rebuild_evidence.py           # rebuild SQLite from committed raw evidence
 signalops status
 

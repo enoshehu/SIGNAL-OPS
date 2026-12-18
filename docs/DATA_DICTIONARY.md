@@ -37,6 +37,7 @@ Grain: one city and UTC hour per row.
 | `delayed_events` | Matched, non-cancelled events with changed time later than planned time |
 | `delayed_6_events` | Matched, non-cancelled events at least 6 minutes late (Deutsche Bahn's on-time threshold) |
 | `delayed_16_events` | Matched, non-cancelled events at least 16 minutes late |
+| `delayed_6_forecast_events` | Of `delayed_6_events`, those whose newest change snapshot was retrieved before the stop's expected time, so the delay is DB's forecast, not an observation |
 | `positive_delay_minutes_total` | Unrounded sum of positive delay minutes used for higher-level means |
 | `average_delay_minutes` | Mean positive delay among delayed events; null when none are observed |
 | `maximum_delay_minutes` | Largest positive delay among delayed events; null when none are observed |

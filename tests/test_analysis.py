@@ -298,6 +298,40 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(row["delayed_events"], 4)
         self.assertEqual(row["delayed_6_events"], 3)
         self.assertEqual(row["delayed_16_events"], 1)
+        self.assertEqual(row["delayed_6_forecast_events"], 0)  # retrieved after the stops
+
+    def test_delay_seen_only_before_the_stop_is_flagged_as_forecast(self) -> None:
+        with TemporaryDirectory() as directory:
+            database = Path(directory) / "signalops.sqlite"
+            with closing(sqlite3.connect(database)) as connection, connection:
+                create_schema(connection)
+                connection.executemany(
+                    "INSERT INTO artifact_imports VALUES (?, ?)",
+                    [
+                        (1, "2026-09-14T16:00:00+00:00"),
+                        (2, "2026-09-14T16:50:00+00:00"),  # before the expected 17:10
+                        (3, "2026-09-14T17:30:00+00:00"),  # after the expected 17:12
+                    ],
+                )
+                connection.execute(
+                    "INSERT INTO entities VALUES (?, ?, ?, NULL, NULL, ?)",
+                    ("db:8000098", "rail_station", "Essen Hbf", json.dumps({"city": "essen"})),
+                )
+                connection.executemany(
+                    "INSERT INTO service_events VALUES (?, 'db_timetables', 'db:8000098', ?, ?, "
+                    "'departure', ?, ?, ?, '{}')",
+                    [
+                        ("p-a", 1, "a", "2026-09-14T17:00:00+00:00", None, "planned"),
+                        ("p-b", 1, "b", "2026-09-14T17:00:00+00:00", None, "planned"),
+                        ("c-a", 2, "a", None, "2026-09-14T17:10:00+00:00", "changed"),
+                        ("c-b", 3, "b", None, "2026-09-14T17:12:00+00:00", "changed"),
+                    ],
+                )
+
+            (row,) = hourly_summary(database)
+
+        self.assertEqual(row["delayed_6_events"], 2)
+        self.assertEqual(row["delayed_6_forecast_events"], 1)
 
     def test_source_retrieval_time_wins_over_replay_order(self) -> None:
         with TemporaryDirectory() as directory:

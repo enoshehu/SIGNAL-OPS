@@ -16,6 +16,7 @@
 - [Source contracts and attribution](SOURCES.md)
 - [Data dictionary](DATA_DICTIONARY.md)
 - [Rhine–Ruhr data profile](analysis/RHINE_RUHR_DATA_PROFILE.md)
+- [Weather and delays: result](analysis/WEATHER_EFFECT.md) · [estimates](analysis/WEATHER_EFFECT_ESTIMATES.md)
 - [Paired-window profile](analysis/PAIRED_WINDOW_PROFILE.md)
 - [Controlled failure drill](analysis/CONTROLLED_FAILURE_DRILL.md)
 - [Rebuild instructions](../evidence/README.md)

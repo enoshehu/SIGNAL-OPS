@@ -17,10 +17,15 @@ class ConditionSummary:
     matched_events: int
     delayed_events: int
     cancelled_events: int
+    delayed_6_events: int = 0
 
     @property
     def delay_share(self) -> float | None:
         return self.delayed_events / self.matched_events if self.matched_events else None
+
+    @property
+    def delay_6_share(self) -> float | None:
+        return self.delayed_6_events / self.matched_events if self.matched_events else None
 
     @property
     def cancellation_share(self) -> float | None:
@@ -60,6 +65,7 @@ def condition_summaries(database: Path) -> tuple[ConditionSummary, ...]:
                 matched_events=sum(as_int(row.get("matched_change_events") or 0) for row in rows),
                 delayed_events=sum(as_int(row.get("delayed_events") or 0) for row in rows),
                 cancelled_events=sum(as_int(row.get("cancelled_events") or 0) for row in rows),
+                delayed_6_events=sum(as_int(row.get("delayed_6_events") or 0) for row in rows),
             )
         )
     return tuple(summaries)
@@ -118,14 +124,18 @@ def render_profile(database: Path) -> str:
             "",
             "## Descriptive condition comparison",
             "",
-            "| Condition | City-hours | Plans | Matched | Delay share | Cancellation share |",
-            "|---|---:|---:|---:|---:|---:|",
+            (
+                "| Condition | City-hours | Plans | Matched | ≥6 min late | Any delay "
+                "| Cancellation share |"
+            ),
+            "|---|---:|---:|---:|---:|---:|---:|",
         ]
     )
     for item in condition_summaries(database):
         lines.append(
             f"| {item.condition} | {item.city_hours} | {item.planned_events} | "
-            f"{item.matched_events} | {_percentage(item.delay_share)} | "
+            f"{item.matched_events} | {_percentage(item.delay_6_share)} | "
+            f"{_percentage(item.delay_share)} | "
             f"{_percentage(item.cancellation_share)} |"
         )
     lines.extend(
@@ -141,6 +151,10 @@ def render_profile(database: Path) -> str:
             "- DB change feeds are snapshots; unmatched changes are not counted as delays.",
             "- Exact UTC-hour matching reduces sample size and does not control for other causes.",
             "- Condition thresholds are transparent descriptive bands, not causal models.",
+            (
+                "- The modelled estimate with controls and confidence intervals is in "
+                "WEATHER_EFFECT.md (scripts/weather_effect.py)."
+            ),
             "",
         ]
     )

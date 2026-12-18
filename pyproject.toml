@@ -18,6 +18,11 @@ dev = [
   "mypy>=1.11,<2",
   "coverage[toml]>=7.6,<8",
 ]
+# Only for scripts/weather_effect.py; the pipeline itself stays standard-library only.
+analysis = [
+  "pandas>=2.2",
+  "statsmodels>=0.14",
+]
 
 [project.scripts]
 signalops = "signalops.cli:main"
